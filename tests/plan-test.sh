@@ -21,7 +21,7 @@ trap 'rm -rf "$T"' EXIT
 FAILED=0
 fail() { echo "plan-test: $*" >&2; FAILED=1; }
 M=$T/main
-g init -q -b main "$M" && g -C "$M" commit -q --allow-empty -m init || exit 1
+g init -q -b main "$M" && g -C "$M" commit -q --allow-empty -m init && add_origin "$M" || exit 1
 echo ".claude/" >>"$M/.git/info/exclude"
 write_config "$M" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main" }'
 

@@ -57,7 +57,8 @@ this order; skip an empty one:
    `stale_runs` (not seen for 12 hours: its session was closed): one line that names it.
 3. **Open pull requests:** one line each: number, title, and its state (draft, the review,
    whether it can merge).
-4. **The open issues**, in this order: `in_progress` (with its slot or branch and pull request),
+4. **The open issues**, in this order: `in_progress` (with its slot or branch and pull request,
+   and `held`: who holds its claim),
    `blocked` (with `why`, when the report has it), `ready` (the order the next run takes them; the
 `lookback` ones are approved look-back issues; the issues a stop left in the middle are under
 `in_progress`, and the next run takes them before these, once no other run goes on),
@@ -65,7 +66,9 @@ this order; skip an empty one:
 5. **Since** `since.from` (the run's start, or the last 24 hours): the issues opened (count and
    numbers), the issues solved (count, and each number with its pull request), and the ones
    closed as duplicates in one line.
-6. Anything in `errors`: one line, "Could not read: ...".
+6. **Old claims** (`old_claims`: an issue held 7 days or more, `ap-claim`): one line each, with
+   who holds it and for how many days, and "`/ap:waiting` asks about them".
+7. Anything in `errors`: one line, "Could not read: ...".
 
 **Each issue line:** `#<number> <title> <priority>` (no priority: leave it out). A group that has
 `more` above 0 ends with "and <more> more". Never list more than the report gives.

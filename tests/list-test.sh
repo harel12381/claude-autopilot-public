@@ -13,6 +13,9 @@
 #   - issue numbers: only those, in that order, with the same limit; a closed one is said;
 #   - an issue with an open pull request or a branch on origin named for it is left out and
 #     said (`open PR #M`, `branch <name>`), unless it is named or was stopped in the middle;
+#   - an issue someone else holds (ap-claim; the same person on another computer too) is left
+#     out and said, named or stopped too; one held on this computer is taken; claims that cannot
+#     be read stop the list (exit 2);
 #   - a list that gh cannot give: exit 2, with gh's words.
 #
 #   bash tests/list-test.sh
@@ -24,7 +27,7 @@ trap 'rm -rf "$T"' EXIT
 FAILED=0
 fail() { echo "list-test: $*" >&2; FAILED=1; }
 M=$T/main
-g init -q -b main "$M" && g -C "$M" commit -q --allow-empty -m init || exit 1
+g init -q -b main "$M" && g -C "$M" commit -q --allow-empty -m init && add_origin "$M" || exit 1
 echo ".claude/" >>"$M/.git/info/exclude"
 write_config "$M" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main" }'
 
@@ -146,6 +149,26 @@ says busy "left out: #1 (branch feat/1-app-bug)"
 takes busy-named 1 7 -- 1 7
 g -C "$M" update-ref -d refs/remotes/origin/feat/1-app-bug
 rm "$T/gh/prs.json"
+
+# Claims: an issue someone else holds is left out and said, named or stopped too; one the tester
+# holds on this computer is not. The same person on another computer is someone else.
+claim() { (cd "$M" && AP_CLAIM_USER=$1 AP_CLAIM_COMPUTER=$2 ap-claim take "${@:3}" >/dev/null) || fail "could not claim ${*:3}"; }
+claim sam pc2 5 12
+claim tester laptop 8
+claim tester test-pc 2
+takes held -- 13 20 2 1 7 22 6
+says held "left out: #5 (held by sam on pc2 since"
+says held "left out: #12 (stopped in the middle, held by sam on pc2 since"
+says held "left out: #8 (held by tester on laptop since"
+takes held-named 5 2 -- 2
+says held-named "left out: #5 (held by sam on pc2 since"
+says held-named "ap-claim take --force 5)"
+g -C "$M" push -q origin :refs/ap-claims/5 :refs/ap-claims/12 :refs/ap-claims/8 :refs/ap-claims/2 || fail "could not remove the claims"
+g -C "$M" remote set-url origin "$T/nowhere.git"
+list noclaims
+{ [ "$(cat "$T/noclaims.rc")" = 2 ] && grep -q "the claims cannot be read" "$T/noclaims.err"; } ||
+  fail "claims that cannot be read: exit $(cat "$T/noclaims.rc"): $(cat "$T/noclaims.err")"
+g -C "$M" remote set-url origin "$M.origin.git"
 
 # Wrong arguments, and a list gh cannot give.
 list empty --label ""

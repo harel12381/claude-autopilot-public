@@ -22,7 +22,8 @@
 # to P3, the lower number first. Every P0 is kept, whatever the limit. The issues with a label of
 # lib/issues.py's LEAVE_OUT are left out, and so is an issue another session may be on: an open
 # pull request or a branch on origin is named for it (`fix/47-slug`), unless it is named or was
-# stopped in the middle. The branches are the main checkout's `origin/*` refs, as the last fetch
+# stopped in the middle. An issue someone else holds (ap-claim: another person, or this person on
+# another computer) is always left out, named or not, and the list says who holds it. The branches are the main checkout's `origin/*` refs, as the last fetch
 # left them.
 #
 # One line per issue (`#47 P2 <title> area:app size:S`, why it comes first, and the issues one
@@ -30,7 +31,7 @@
 # "left out: #N (why)" line for each stopped or named issue it leaves out, and each one with an
 # open pull request (`open PR #M`) or a branch (`branch <name>`), then the label limit.
 # Four `gh` calls: the open issues, the ones in progress with their comments, the [retro] ones
-# with their comments, the open pull requests. Exit 0: the list; 2: it could not run (gh's words
+# with their comments, the open pull requests; and one fetch of the claims from origin. Exit 0: the list; 2: it could not run (gh's words
 # on stderr).
 set -euo pipefail
 LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
@@ -73,6 +74,9 @@ gh_part stopped issue list --repo "$repo" --state open --label status:in-progres
 gh_part lookback issue list --repo "$repo" --state open --search "[retro] in:title" --limit 50 \
   --json number,comments
 gh_part prs pr list --repo "$repo" --state open --limit 100 --json number,headRefName
+# shellcheck source=plugins/ap/lib/claims.sh
+if ! { source "$LIB/claims.sh" && claims_load; }; then echo "ap-list: the claims cannot be read" >&2; exit 2; fi
+{ echo "@@ claims"; [ -z "$CLAIMS_NOW" ] || echo "$CLAIMS_NOW"; } >>"$FACTS"
 { echo "@@ branches"; remote_branches; echo "@@ others"; } >>"$FACTS"
 for f in "$DIR"/run-*; do
   [ -f "$f" ] || continue

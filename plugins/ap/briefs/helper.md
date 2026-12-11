@@ -46,7 +46,12 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
 <BOARD>
 
 **The work**
-- Take the issue: `gh issue edit <n> --add-label status:in-progress`.
+- Claim the issue first: `ap-claim take --run <RUN> <n>` (a group: all its numbers in one call).
+  Then `gh issue edit <n> --add-label status:in-progress`, so the board shows it.
+  - Exit 1: someone else holds it (another person, or the same person on another computer). It
+    took nothing. Write nothing on the issue, change no label, and report `held #<n>`. Never use
+    `--force`: only <OWNER> takes an issue from its holder.
+  - "already yours": a helper of this computer had it before. Go on (the branch rule below).
 - Work in the main checkout, `<CHECKOUT>`, on a new branch:
   `ap-git-sync new-branch <type>/<first>-<slug>` (it fetches, makes the branch from
   `origin/<MAIN>`, and refuses when a file is not committed).
@@ -141,7 +146,14 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
   the project deploys, your closing comment says "Merged; it goes live with the run's next
   deploy."
 - At the end: `git switch <MAIN> && ap-git-sync pull`. Never delete the branch.
-- Remove `status:in-progress` when you finish, whatever the result.
+- Remove `status:in-progress` when you finish, and give the claim back
+  (`ap-claim release <n>`, every number of a group), whatever the result, except `stopped` and
+  `held`.
+- **Someone took your issue on purpose** (`ap-claim take --force`, with a **Taken over.**
+  comment): `ap-git-sync push` refuses, and `ap-claim check <n>` says who holds it now. Stop at
+  once: do not push, merge or write on the issue; stop your background commands, then
+  `git switch <MAIN>`, and report `held #<n>`.
+- Before you merge, `ap-claim check <n>` (every number of a group): exit 1 is the case above.
 - A long command you start in the background (a dev server, a build, a watcher) goes through
   `ap-background <command>`. On Windows, stopping a background task ends only its shell, and the
   programs under it keep running; `ap-background` stops them when its shell is gone.
@@ -238,14 +250,14 @@ permission rule that would allow it (`Bash(<command>:*)`). Push what you have. R
      `.claude/`; `git add -u` still takes the changes to files there that git already tracks.
   3. Write a comment on your issue that starts with **Stopped in the middle.**: where you got,
      what is done (commits, the open PR if any), what is left, and the next step. Keep
-     `status:in-progress`, so the next run goes on with it.
+     `status:in-progress` and the claim, so the next run of this computer goes on with it.
   4. `git switch <MAIN> && ap-git-sync pull` (not in a parallel run), then the project's
      cleanup, <CLEANUP>.
   5. Report `stopped`.
 
 `ready #<PR>` is one line and nothing more; the manager answers it. **Your last message** is for
 the manager and is at most 10 lines, always these:
-- the result: `merged` | `needs-owner` | `needs #M` | `blocked` | `nothing-to-do` | `failed` |
+- the result: `merged` | `needs-owner` | `needs #M` | `blocked` | `nothing-to-do` | `held #<n>` | `failed` |
   `stopped`
   (and `ready #<PR>` while you wait for the review and your merge turn)
 - the pull request number and one line on what changed

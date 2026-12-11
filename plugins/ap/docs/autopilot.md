@@ -132,11 +132,27 @@ the helpers out of each other's way:
 - **Helpers wait with `Monitor`, never by ending their message.** The end of a helper's message
   is its report. A helper that ends its message to wait for a background check gives the manager
   half a report, and must be sent back.
-- **`status:in-progress` marks an issue a helper took.** The list leaves such issues out. An
-  issue stopped by `STOP` or `STOPNOW` (its last comment starts with **Stopped in the middle.**)
-  goes first in the next run's list, by itself, once no other run goes on: nobody has to remember
-  it. One that is still marked for another reason (a run that was cut off with no comment) is
-  picked up by name: `/ap:run <N>`.
+- **A claim says who works on an issue, for every computer** (`ap-claim`). Before an agent
+  starts on an issue, it claims it: the ref `refs/ap-claims/<N>` on origin, with the person (their
+  GitHub login), the computer and the time. Origin makes or changes a ref in one step, so when two
+  computers claim the same issue at the same moment, exactly one wins; the other agent takes the
+  next issue. Nobody ever waits for a claim, so no two agents can wait for each other.
+- **A claim never runs out.** The owner may stop on an issue for days (a usage limit, a busy
+  week), and a run on another computer must not take it from them. A claim ends only when its
+  holder gives it back (`ap-claim release`), when the issue is closed (`ap-claim prune`, at the
+  start of each run), or when someone takes it on purpose: `/ap:run <N> take`
+  (`ap-claim take --force`), which writes on the issue who took it from whom. The old holder's
+  agent then stops: `ap-git-sync push` refuses a branch whose issue someone else holds, and the
+  helper checks its claim before the merge. An old claim is never taken by itself: `/ap:status`
+  shows every claim 7 days old or more, and `/ap:waiting` asks the owner about each one.
+- **A claim belongs to one person on one computer.** The same person on their other computer is
+  someone else: a run there leaves the issue out too. Sessions without a run claim their issue the
+  same way (`ap-claim take <N>`) and keep it until the owner says it is done.
+- **`status:in-progress` marks an issue a helper took**, for the board. The list leaves such
+  issues out. An issue stopped by `STOP` or `STOPNOW` (its last comment starts with **Stopped in
+  the middle.**) keeps its claim, and goes first in the next run's list on the same computer, by
+  itself, once no other run goes on there: nobody has to remember it. One that is still marked for
+  another reason (a run that was cut off with no comment) is picked up by name: `/ap:run <N>`.
 - **The look-back issues the owner decided go first too**, whatever the run's kind: they change
   the run itself, and a run of one kind would never take them.
 - **The list is built in one place**, `ap-list`, with the label limit (`only`, `not`, a kind). The

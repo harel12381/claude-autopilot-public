@@ -1,6 +1,7 @@
 # What ap-list and ap-status share about the open issues: how the facts are read, the labels a
 # run leaves out, the label limit, which issues a stop left in the middle and which look-back
-# issues the owner approved, and the run's list itself (run_list). Only functions and names: the
+# issues the owner approved, who holds which issue (the claims of ap-claim), and the run's list
+# itself (run_list). Only functions and names: the
 # script's own file is added after this one (`python -I -c "<this file><its file>"`).
 import json
 import re
@@ -146,6 +147,28 @@ def taken_elsewhere(facts):
     return out
 
 
+def claims(facts):
+    """{issue: claim}: the claims of ap-claim list --tsv, each {"user", "computer", "since",
+    "run", "mine"}."""
+    out = {}
+    for line in one(facts, "claims").splitlines():
+        f = line.split("\t")
+        if len(f) >= 7 and f[0].isdigit():
+            out[int(f[0])] = {"user": f[2], "computer": f[3], "since": f[4], "run": f[5], "mine": f[6] == "1"}
+    return out
+
+
+def claim_who(c):
+    """"dana on dana-pc since 2026-12-11 10:00 UTC"."""
+    since = c["since"].replace("T", " ")[:16]
+    return "%s on %s since %s UTC" % (c["user"], c["computer"], since)
+
+
+def held_elsewhere(facts):
+    """{issue: why}: the issues someone else holds (another person, or this one on another computer)."""
+    return {n: "held by " + claim_who(c) for n, c in claims(facts).items() if not c["mine"]}
+
+
 def run_list(facts, limit, leave_out, numbers):
     """The run's list, in the one place it is built (ap-list prints it, /ap:plan and /ap:status
     show it). (taken, left, quiet): the issues the run takes in order, each with its mark; the
@@ -155,14 +178,18 @@ def run_list(facts, limit, leave_out, numbers):
     stopped = stopped_numbers(json_part(facts, "stopped", []))
     approved = approved_lookbacks(json_part(facts, "lookback", []))
     elsewhere = taken_elsewhere(facts)
+    held = held_elsewhere(facts)
     others = " ".join(one(facts, "others").split())
     taken, left, quiet = [], [], []
 
-    if numbers:  # only those, in that order: a named issue is taken even when it is in progress
+    if numbers:  # only those, in that order: a named issue is taken even when it is in progress,
+        # but never while someone else holds it
         for n in numbers:
             issue = issues.get(n)
             if issue is None:
                 left.append((n, None, "not open"))
+            elif n in held:
+                left.append((n, issue, held[n] + " (take it on purpose: ap-claim take --force %d)" % n))
             elif not keeps(issue, limit):
                 left.append((n, issue, "not in the label limit"))
             else:
@@ -178,6 +205,8 @@ def run_list(facts, limit, leave_out, numbers):
             if holds:
                 if hold_why(holds, leave_out):
                     quiet.append((n, issue, hold_why(holds, leave_out)))
+            elif n in held:
+                left.append((n, issue, "stopped in the middle, " + held[n]))
             elif others:
                 left.append((n, issue, "stopped in the middle, but another run goes on: %s" % others))
             elif not keeps(issue, limit):
@@ -191,6 +220,8 @@ def run_list(facts, limit, leave_out, numbers):
             quiet.append((n, issue, "not in the label limit"))
         elif not is_lookback(issue, approved) and not keeps(issue, limit):
             quiet.append((n, issue, "not in the label limit"))
+        elif n in held:
+            left.append((n, issue, held[n]))
         elif n in elsewhere:
             left.append((n, issue, elsewhere[n]))
         elif is_lookback(issue, approved):

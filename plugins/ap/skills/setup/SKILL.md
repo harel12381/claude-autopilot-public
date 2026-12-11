@@ -244,7 +244,7 @@ A plugin cannot add permission rules, so print the full list for the owner to ad
   "allow": [
     "Bash(git:*)", "Bash(gh:*)",
     "Bash(ap-config:*)", "Bash(ap-git-sync:*)", "Bash(ap-run:*)", "Bash(ap-notify:*)", "Bash(ap-background:*)",
-    "Bash(ap-check-branch:*)", "Bash(ap-check:*)", "Bash(ap-batch:*)", "Bash(ap-deploy:*)", "Bash(ap-status:*)", "Bash(ap-list:*)", "Bash(ap-brief:*)", "Bash(ap-schedule:*)",
+    "Bash(ap-check-branch:*)", "Bash(ap-check:*)", "Bash(ap-batch:*)", "Bash(ap-deploy:*)", "Bash(ap-status:*)", "Bash(ap-list:*)", "Bash(ap-claim:*)", "Bash(ap-brief:*)", "Bash(ap-schedule:*)",
     "Bash(ap-qa:*)", "Bash(ap-bug-reports:*)",
     "Bash(<check>:*)", "Bash(<deploy>:*)", "Bash(<each hook>:*)",
     "Read", "Edit", "Write", "Glob", "Grep",

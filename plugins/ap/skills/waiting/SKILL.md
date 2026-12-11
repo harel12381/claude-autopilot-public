@@ -1,7 +1,7 @@
 ---
 name: waiting
 description: The owner has time - go through everything that waits for them, one issue at a time, and write their answers on the issues
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ap-config:*), Read, Grep, Glob, Edit, Write, AskUserQuestion
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ap-config:*), Bash(ap-claim:*), Bash(ap-status:*), Read, Grep, Glob, Edit, Write, AskUserQuestion
 ---
 
 # /ap:waiting
@@ -58,6 +58,19 @@ Under the list, at most four lines, with no question in them:
   its date passed, ready for `/ap:run`").
 - The inbox, when it has notes: "3 notes in the inbox: `/ap:inbox`".
 - Without `all`, the skipped issues, when there are any: "2 skipped before: `/ap:waiting-all`".
+
+**Old claims.** `ap-status --json --max 0` lists in `old_claims` the issues someone has held for
+7 days or more (`ap-claim`; a claim never runs out by itself, so a forgotten one keeps every run
+away from its issue). After the waiting issues, ask about each, one at a time, with three
+choices:
+
+- **Keep it**: nothing changes. Write nothing.
+- **Give it back**: a claim of this person on this computer (`mine`): `ap-claim release <N>`.
+  Another one: `ap-claim take --force <N> && ap-claim release <N>` (the first writes on the issue
+  who took it from whom). Then remove `status:in-progress` from the issue.
+- **Take it now**: `/ap:run <N> take` does it. Say so; do not start it here.
+
+Write the choice on the issue (section 3), except "keep it".
 
 Then start with the first issue. Do not ask where to start: the owner can say a number at any
 time.

@@ -109,6 +109,10 @@ gh_parts() { # waits for the parts gh_part started and prints them, in their ord
   part main
   printf '%s\t%s\n' "$(git -C "$MAIN" branch --show-current 2>/dev/null || true)" "$(dirty "$MAIN")"
   part branches; remote_branches
+  # shellcheck source=plugins/ap/lib/claims.sh
+  if (source "$LIB/claims.sh" && claims_load 2>/dev/null && { part claims; [ -z "$CLAIMS_NOW" ] || echo "$CLAIMS_NOW"; }); then :
+  else part error; echo "claims: ap-claim list could not read them from origin"
+  fi
 
   if [ -z "$since" ]; then
     if [ -n "$oldest" ]; then since="${oldest/ /T}$(date +%z | with_colon)"

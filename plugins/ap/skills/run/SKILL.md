@@ -1,7 +1,7 @@
 ---
 name: run
 description: Away mode - the owner is away or busy; work through the issues that do not need them, one fresh helper agent per issue, from the branch to the merged pull request
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ap-git-sync:*), Bash(ap-run:*), Bash(ap-list:*), Bash(ap-brief:*), Bash(ap-notify:*), Bash(ap-config:*), Bash(ap-check-branch:*), Bash(ap-check:*), Bash(ap-batch:*), Bash(ap-deploy:*), Bash(ap-background:*), Bash(ap-qa:*), Bash(ap-bug-reports:*), Read, Write, Agent, SendMessage, TaskStop
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ap-git-sync:*), Bash(ap-run:*), Bash(ap-list:*), Bash(ap-claim:*), Bash(ap-brief:*), Bash(ap-notify:*), Bash(ap-config:*), Bash(ap-check-branch:*), Bash(ap-check:*), Bash(ap-batch:*), Bash(ap-deploy:*), Bash(ap-background:*), Bash(ap-qa:*), Bash(ap-bug-reports:*), Read, Write, Agent, SendMessage, TaskStop
 ---
 
 # /ap:run
@@ -93,7 +93,12 @@ Give `--note` only when the owner gave a limit that changes how the issue is don
 - **Empty** -> every open issue an agent can do alone, until none is left. The issues a stop
   left in the middle come first, by themselves (step 2).
 - **Issue numbers** (`/ap:run 47 58`) -> only those, in that order. A named issue is taken even
-  when it has `status:in-progress` (this is how a run that was cut off is picked up).
+  when it has `status:in-progress` (this is how a run that was cut off is picked up), but never
+  while someone else holds it (`ap-claim`): `ap-list` leaves it out and says who.
+- **`take`** with issue numbers (`/ap:run 47 take`) -> the owner wants these now, whoever holds
+  them: `ap-claim take --force --run <run id> <N>...` before `ap-list` (it writes on each issue
+  who took it from whom; the old holder's agent stops at its next push). Only when the owner
+  wrote `take`, never on your own.
 - **A label limit** (step 2): the run takes only some labels. Each of these is one part of it,
   and they go together (every part must hold):
   - **One kind of issue** (`bugs`, `features`, `tests`, `chores`: `/ap:run bugs`, or `/ap:bugs`,
@@ -187,6 +192,7 @@ git branch --show-current         # on main
 gh pr list --state open --limit 20
 ap-run start                      # this run's id: keep it, and write it on the run issue
                                   # (a run that /ap:schedule started has its id already: no start)
+ap-claim prune                    # the claims of closed issues go (ap-claim: who holds which issue)
 ap-run cleanup <run id> --min-free-gb 5   # the project's cleanup; exit 3 = disk low
 ```
 
@@ -246,7 +252,8 @@ The order:
 1. **The issues a stop left in the middle** (marked `(stopped in the middle)`): `status:in-progress`
    and a last comment that starts with **Stopped in the middle.** Their work is pushed, often
    with a pull request; their helper goes on from it. They come first only while no other run
-   goes on (it may be on them): else `ap-list` leaves them out and says so.
+   goes on on this computer (it may be on them), and nobody else holds them: else `ap-list`
+   leaves them out and says so.
 2. **The approved look-back issues** (marked `(approved look back)`): a `[retro]` issue with a
    comment that starts with **Decided** (the owner said yes or no to each proposal in
    `/ap:waiting`). They are `area:tooling` issues: one at a time beside other helpers (section
@@ -340,7 +347,7 @@ For each issue, in order:
    - It reports `ready #<PR>` when its pull request waits for the merge: do the review and the
      check (section 4c), then send it `MERGE TURN` (SendMessage), and wait for its last report.
    - **A report with no result word** (`merged`, `needs-owner`, `needs #M`, `blocked`,
-     `nothing-to-do`, `failed`, `stopped`, `ready #<PR>`): the helper stopped too early. Send it back at once
+     `nothing-to-do`, `held #<N>`, `failed`, `stopped`, `ready #<PR>`): the helper stopped too early. Send it back at once
      (SendMessage): `Go on: wait for your background command with Monitor, and finish the
      issue.` Write one line on the run issue.
 3. Check the report against the tracker, cheaply:
@@ -453,6 +460,9 @@ below). They must never get in each other's way, so:
 - A `P0` issue (main red, a failed deploy) comes first: start no new helper until it is merged.
   The helpers that run go on working, but get no merge turn until then.
 - A helper reported `needs #M`: that issue waits until #M is merged.
+- A helper reported `held #<N>`: someone else holds the issue (another computer took it first, or
+  took it from this run on purpose). Not a failure: write one line on the run issue, leave the
+  issue alone for the rest of the run, and go on with the next one.
 - A group of small issues (step 2) is one helper, as before.
 - Nothing fits: wait until a helper ends.
 

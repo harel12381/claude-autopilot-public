@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Who works on which issue, for every computer of the repository (lib/claims.sh: how a claim is
+# kept on origin). Every agent claims an issue before it starts on it, and a run leaves out the
+# issues someone else holds.
+#
+#   ap-claim take [--force] [--run <id>] <N>...  # claims the issues: all of them, or none
+#   ap-claim release <N>...                      # gives your claims back: all of them, or none
+#   ap-claim check <N>...                        # exit 0 only when you hold every one of them
+#   ap-claim list [--tsv]                        # every claim: who, on which computer, since when
+#   ap-claim prune                               # removes the claims of closed issues
+#
+# take never waits. An issue someone else holds stops it: it takes nothing, says who holds it, and
+# exits 1. An issue you hold already counts as taken. --force takes the issues from whoever holds
+# them, and writes on each one who took it from whom; only for an issue the owner wants now.
+# --run puts the run's id in the claim.
+#
+# Exit: 0 done; 1 someone else holds an issue (take, release, check) or you hold none (check);
+# 2 an error (usage, git, gh), said on stderr; 3 (take --force) taken, but a comment on an issue
+# could not be written.
+#
+# --tsv: one line per claim, by issue: issue, sha, user, computer, since (UTC), run, mine (1/0).
+set -uo pipefail
+LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
+# shellcheck source=plugins/ap/lib/require.sh
+source "$LIB/require.sh"
+# shellcheck source=plugins/ap/lib/config.sh
+source "$LIB/config.sh" || exit 2
+# shellcheck source=plugins/ap/lib/claims.sh
+source "$LIB/claims.sh" || exit 2
+
+usage() {
+  echo "usage: ap-claim take [--force] [--run <id>] <N>... | release <N>... | check <N>... | list [--tsv] | prune" >&2
+  exit 2
+}
+
+numbers() { # the arguments, each an issue number (#47 or 47); prints them, one per line
+  local a
+  [ $# -gt 0 ] || usage
+  for a in "$@"; do
+    [[ ${a#\#} =~ ^[0-9]+$ ]] || usage
+    echo "${a#\#}"
+  done | sort -nu
+}
+
+new_claim() { # issue, run id: the sha of a new claim commit by this person on this computer
+  local tree
+  tree=$(git mktree </dev/null) || return 2
+  GIT_AUTHOR_NAME=ap-claim GIT_AUTHOR_EMAIL=ap-claim@localhost \
+    GIT_COMMITTER_NAME=ap-claim GIT_COMMITTER_EMAIL=ap-claim@localhost \
+    git commit-tree "$tree" -m "ap-claim #$1" \
+    -m "user: $ME_USER"$'\n'"computer: $ME_COMPUTER"$'\n'"since: $(date -u +%Y-%m-%dT%H:%M:%SZ)${2:+$'\n'"run: $2"}"
+}
+
+push_claims() { # git push args (leases, refspecs): in one step on origin, all or nothing
+  git push -q --atomic --no-verify origin "$@"
+}
+
+cmd=${1:-}; shift || true
+case $cmd in
+  take)
+    force=0 run=
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --force) force=1 ;;
+        --run) [ $# -ge 2 ] && [ -n "$2" ] || usage; run=$2; shift ;;
+        *) break ;;
+      esac
+      shift
+    done
+    ns=$(numbers "$@") || exit 2
+    ME_USER=$(claim_user) || exit 2
+    ME_COMPUTER=$(claim_computer)
+    claims_load || exit 2
+    args=() held=() got=() taken_from=()
+    for n in $ns; do
+      line=$(claim_line "$n")
+      if [ -z "$line" ]; then
+        sha=$(new_claim "$n" "$run") || exit 2
+        args+=("--force-with-lease=$CLAIMS/$n:" "$sha:$CLAIMS/$n") got+=("$n")
+      elif [ "$(cut -f7 <<<"$line")" = 1 ]; then
+        echo "#$n: already yours, since $(cut -f5 <<<"$line")"
+      elif [ $force = 1 ]; then
+        sha=$(new_claim "$n" "$run") || exit 2
+        args+=("--force-with-lease=$CLAIMS/$n:$(cut -f2 <<<"$line")" "$sha:$CLAIMS/$n") got+=("$n")
+        taken_from+=("$n"$'\t'"$(claim_who "$line")")
+      else
+        held+=("#$n: held by $(claim_who "$line")")
+      fi
+    done
+    if [ ${#held[@]} -gt 0 ]; then
+      printf '%s\n' "${held[@]}"
+      echo "ap-claim: nothing taken. To take an issue from its holder on purpose: ap-claim take --force <N>" >&2
+      exit 1
+    fi
+    if [ ${#args[@]} -gt 0 ] && ! push_claims "${args[@]}"; then
+      claims_load || exit 2
+      for n in $ns; do
+        line=$(claim_line "$n")
+        [ -z "$line" ] || [ "$(cut -f7 <<<"$line")" = 1 ] || echo "#$n: held by $(claim_who "$line")"
+      done
+      echo "ap-claim: nothing taken: another computer claimed an issue at the same moment" >&2
+      exit 1
+    fi
+    for n in "${got[@]}"; do echo "#$n: yours ($ME_USER on $ME_COMPUTER)"; done
+    rc=0
+    for t in "${taken_from[@]}"; do
+      n=${t%%$'\t'*} was=${t#*$'\t'}
+      if ! { repo=$(ap_config repo) &&
+        gh issue comment "$n" --repo "$repo" --body "**Taken over.** $ME_USER on $ME_COMPUTER took this issue on purpose from $was. The agent that had it stops before its next push."; }; then
+        echo "ap-claim: #$n is yours, but the comment on it could not be written" >&2; rc=3
+      fi
+    done
+    exit $rc ;;
+  release)
+    ns=$(numbers "$@") || exit 2
+    claims_load || exit 2
+    args=() bad=0
+    for n in $ns; do
+      line=$(claim_line "$n")
+      if [ -z "$line" ]; then
+        echo "#$n: no claim"
+      elif [ "$(cut -f7 <<<"$line")" = 1 ]; then
+        args+=("--force-with-lease=$CLAIMS/$n:$(cut -f2 <<<"$line")" ":$CLAIMS/$n")
+      else
+        echo "#$n: held by $(claim_who "$line"), not by you"; bad=1
+      fi
+    done
+    [ $bad = 0 ] || { echo "ap-claim: nothing released" >&2; exit 1; }
+    if [ ${#args[@]} -gt 0 ]; then
+      push_claims "${args[@]}" || { echo "ap-claim: nothing released: a claim changed meanwhile (ap-claim list)" >&2; exit 1; }
+      for ((i = 1; i < ${#args[@]}; i += 2)); do echo "#${args[i]##*/}: released"; done
+    fi ;;
+  check)
+    ns=$(numbers "$@") || exit 2
+    claims_load || exit 2
+    rc=0
+    for n in $ns; do
+      line=$(claim_line "$n")
+      if [ -z "$line" ]; then echo "#$n: not yours: no claim"; rc=1
+      elif [ "$(cut -f7 <<<"$line")" = 1 ]; then echo "#$n: yours"
+      else echo "#$n: not yours: held by $(claim_who "$line")"; rc=1
+      fi
+    done
+    exit $rc ;;
+  list)
+    tsv=0
+    case ${1:-} in --tsv) tsv=1; shift ;; esac
+    [ $# = 0 ] || usage
+    claims_load || exit 2
+    if [ $tsv = 1 ]; then
+      [ -z "$CLAIMS_NOW" ] || echo "$CLAIMS_NOW"
+    elif [ -z "$CLAIMS_NOW" ]; then
+      echo "no claims"
+    else
+      while IFS= read -r line; do
+        mine=; [ "$(cut -f7 <<<"$line")" = 1 ] && mine=" (yours)"
+        echo "#$(cut -f1 <<<"$line"): $(claim_who "$line")$mine"
+      done <<<"$CLAIMS_NOW"
+    fi ;;
+  prune)
+    [ $# = 0 ] || usage
+    repo=$(ap_config repo) || { echo "ap-claim: .claude/ap.json has no repo" >&2; exit 2; }
+    claims_load || exit 2
+    rc=0
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      n=$(cut -f1 <<<"$line")
+      # Each claimed issue is asked about: a claim goes only when GitHub says its issue is closed.
+      state=$(gh issue view "$n" --repo "$repo" --json state --jq .state) ||
+        { echo "ap-claim: #$n: gh could not say whether it is open: its claim stays" >&2; rc=2; continue; }
+      [ "$state" = CLOSED ] || continue
+      if push_claims "--force-with-lease=$CLAIMS/$n:$(cut -f2 <<<"$line")" ":$CLAIMS/$n"; then
+        echo "#$n: closed, claim removed ($(claim_who "$line"))"
+      else
+        echo "ap-claim: #$n: the claim could not be removed" >&2; rc=2
+      fi
+    done <<<"$CLAIMS_NOW"
+    exit $rc ;;
+  *)
+    usage ;;
+esac

@@ -5,6 +5,7 @@
 # Python that does not run.
 #
 #   python -I -c "<issues.py><this file>" [--json] [--max N] [--label L]... [--not L]... < facts
+import calendar
 import time
 
 # The labels of the issues that wait for the owner, and for the owner's phone. These, and the
@@ -12,11 +13,21 @@ import time
 OWNER = ("status:waiting-for-owner", "status:needs-decision", "type:decision")
 PHONE = "status:phone-check"
 DEPLOY_EVERY = 5
+OLD_CLAIM_DAYS = 7  # a claim this old is asked about in /ap:waiting (it never runs out by itself)
 
 
 def rows(facts, name):
     """A part of tab-separated lines, as lists of fields."""
     return [line.split("\t") for line in one(facts, name).splitlines() if line.strip()]
+
+
+def claim_days(claim, now):
+    """How many whole days ago the claim was taken; None when its time cannot be read."""
+    try:
+        since = calendar.timegm(time.strptime(claim["since"], "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return None
+    return max(0, (now - since) // 86400)
 
 
 def line_of(issue, **more):
@@ -164,6 +175,7 @@ def build(facts, max_items, limit):
     branch_of = {}
     for line in one(facts, "branches").splitlines():
         branch_of.setdefault(branch_issue(line.strip()), line.strip())
+    held = claims(facts)
     groups = {k: [] for k in ("owner", "phone", "in_progress", "blocked", "ready", "inbox")}
     later = 0
     for issue in sorted(issues, key=order):
@@ -178,10 +190,10 @@ def build(facts, max_items, limit):
             groups["owner"].append(line_of(issue, later="status:later" in names))
         elif PHONE in names:
             groups["phone"].append(line_of(issue))
-        elif "status:in-progress" in names or pr or n in branch_of:
+        elif "status:in-progress" in names or pr or n in branch_of or n in held:
             groups["in_progress"].append(line_of(
                 issue, place=places.get(n), branch=pr["headRefName"] if pr else branch_of.get(n),
-                pr=pr["number"] if pr else None))
+                pr=pr["number"] if pr else None, held=claim_who(held[n]) if n in held else None))
         elif "status:blocked" in names:
             groups["blocked"].append(line_of(issue, why=blocked_why.get(n)))
         elif "inbox" in names:
@@ -196,6 +208,15 @@ def build(facts, max_items, limit):
            for k, v in groups.items()}
     if "issues" not in facts:  # the list of open issues could not be read: no group is known
         cut, later = None, None
+
+    # The claims older than OLD_CLAIM_DAYS: /ap:waiting asks the owner about each.
+    titles = {i["number"]: i["title"] for i in issues}
+    old_claims = []
+    for n, c in sorted(held.items()):
+        days = claim_days(c, now)
+        if days is not None and days >= OLD_CLAIM_DAYS:
+            old_claims.append({"number": n, "title": titles.get(n), "held": claim_who(c), "days": days,
+                               "mine": c["mine"]})
 
     # Since the run started (or the time asked for): issues opened, solved, closed as duplicates.
     merged = json_part(facts, "merged", [])
@@ -231,7 +252,7 @@ def build(facts, max_items, limit):
                            "draft": bool(p.get("isDraft")), "review": p.get("reviewDecision") or None,
                            "mergeable": p.get("mergeable") or None, "issue": branch_issue(p["headRefName"])}
                           for p in sorted(prs, key=lambda p: p["number"])],
-        "groups": cut, "later": later,
+        "groups": cut, "later": later, "old_claims": old_claims,
         "since": {"from": one(facts, "since").strip(), "opened": opened, "solved": solved,
                   "duplicates": duplicates, "not_planned": not_planned},
         "errors": [e.strip() for e in facts.get("error", []) if e.strip()],
@@ -245,6 +266,8 @@ GROUP_NAMES = {"owner": "Waiting for {owner}", "phone": "Waiting for a phone che
 
 def issue_text(i):
     extra = [i[k] if k != "pr" else "PR #%s" % i[k] for k in ("place", "branch", "pr", "why") if i.get(k)]
+    if i.get("held"):
+        extra.append("held by " + i["held"])
     if i.get("later"):
         extra.append("later")
     if i.get("lookback"):
@@ -324,6 +347,10 @@ def text(report):
             out.append("  and %d more" % group["more"])
     if report["later"]:
         out.append("Later: %d" % report["later"])
+    if report["old_claims"]:
+        out.append("Claims older than %d days (%d):" % (OLD_CLAIM_DAYS, len(report["old_claims"])))
+        for c in report["old_claims"]:
+            out.append("  #%d %s (held by %s, %d days)" % (c["number"], c["title"] or "not open", c["held"], c["days"]))
     s = report["since"]
     out.append("Since %s: opened %d%s, solved %d%s" % (
         s["from"], len(s["opened"]), " (%s)" % " ".join("#%d" % n for n in s["opened"]) if s["opened"] else "",

@@ -1,0 +1,91 @@
+# shellcheck shell=bash
+# The claims on issues, shared by every computer that works on the repository. Loaded with
+# `source` from inside a git checkout; it only defines functions.
+#
+# A claim is the ref refs/ap-claims/<issue> on origin. It points to an empty commit whose message
+# says who holds the issue:
+#
+#   ap-claim #47
+#
+#   user: dana
+#   computer: dana-pc
+#   since: 2026-12-11T10:00:00Z
+#   run: 20261211-1000-ab12        (only when a run took it)
+#
+# Origin creates, moves and deletes a ref in one step, and a push with --force-with-lease fails
+# when the ref is not what the pusher last saw. So two computers that take the same issue at the
+# same moment never both win. A claim never runs out: it ends when its holder gives it back, when
+# its issue is closed (ap-claim prune), or when someone takes it on purpose (ap-claim take --force).
+#
+# The holder is a person on one computer: the GitHub login (gh api user, kept in the run folder
+# after the first ask) and the computer's name. AP_CLAIM_USER and AP_CLAIM_COMPUTER set them
+# instead (the tests do).
+#
+# The claims are read from a copy under refs/ap-claims/* in the shared .git folder, fetched fresh
+# by claims_fetch under ap-git-sync's lock (two fetches at once fail in one .git folder).
+
+# shellcheck source=plugins/ap/lib/dirlock.sh
+source "$(dirname "${BASH_SOURCE[0]}")/dirlock.sh"
+
+CLAIMS=refs/ap-claims
+CLAIMS_COMMON=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+  { echo "ap-claim: $PWD is not inside a git repository" >&2; exit 2; }
+
+claim_user() { # the GitHub login of this computer's gh; asked once, then kept
+  local f=$CLAIMS_COMMON/ap-autopilot/claim-user login
+  if [ -n "${AP_CLAIM_USER:-}" ]; then echo "$AP_CLAIM_USER"; return 0; fi
+  if [ -s "$f" ]; then cat "$f"; return 0; fi
+  login=$(gh api user --jq .login) && [ -n "$login" ] ||
+    { echo "ap-claim: could not ask gh who you are (gh api user)" >&2; return 2; }
+  mkdir -p "${f%/*}" && echo "$login" >"$f"
+  echo "$login"
+}
+
+claim_computer() { echo "${AP_CLAIM_COMPUTER:-$(uname -n)}"; }
+
+claims_fetch() { # the claims on origin into refs/ap-claims/*, the gone ones removed; 2: it failed
+  local lock=$CLAIMS_COMMON/ap-git.lock rc=0
+  dirlock_take "$lock" "ap-claim (since $(date +%H:%M:%S))" "${AP_GIT_STUCK_SECONDS:-600}" 0.2 \
+    "ap-claim: waiting for the git" >&2 || return 2
+  git fetch -q --prune --no-tags origin "+$CLAIMS/*:$CLAIMS/*" || rc=2
+  dirlock_free "$lock"
+  [ $rc = 0 ] || echo "ap-claim: could not read the claims from origin (git's words are above)" >&2
+  return $rc
+}
+
+claim_fields() { # sha: "<user>\t<computer>\t<since>\t<run>" from its commit message
+  git cat-file commit "$1" | awk -F': ' '
+    body && $1 == "user" { u = $2 } body && $1 == "computer" { c = $2 }
+    body && $1 == "since" { s = $2 } body && $1 == "run" { r = $2 }
+    !body && $0 == "" { body = 1 }
+    END { printf "%s\t%s\t%s\t%s\n", u, c, s, r }'
+}
+
+claims_tsv() { # the fetched claims, one per line: issue, sha, user, computer, since, run, mine (1/0)
+  local me_user me_computer n sha fields mine
+  me_user=$(claim_user) || return 2
+  me_computer=$(claim_computer)
+  git for-each-ref --format='%(refname:lstrip=2) %(objectname)' "$CLAIMS/" |
+    while read -r n sha; do
+      [[ $n =~ ^[0-9]+$ ]] || continue
+      fields=$(claim_fields "$sha") || continue
+      IFS=$'\t' read -r u c _ _ <<<"$fields"
+      mine=0; [ "$u" = "$me_user" ] && [ "$c" = "$me_computer" ] && mine=1
+      printf '%s\t%s\t%s\t%s\n' "$n" "$sha" "$fields" "$mine"
+    done | sort -n
+}
+
+claim_line() { # issue: its line of claims_tsv, or nothing
+  awk -F'\t' -v n="$1" '$1 == n' <<<"$CLAIMS_NOW"
+}
+
+claim_who() { # a claims_tsv line: "dana on dana-pc since 2026-12-11 10:00 UTC"
+  local s
+  s=$(cut -f5 <<<"$1")
+  printf '%s on %s since %s\n' "$(cut -f3 <<<"$1")" "$(cut -f4 <<<"$1")" "$(sed -E 's/T([0-9]{2}:[0-9]{2}).*/ \1 UTC/' <<<"$s")"
+}
+
+claims_load() { # fetch, then keep the claims in CLAIMS_NOW for claim_line
+  claims_fetch || return 2
+  CLAIMS_NOW=$(claims_tsv) || return 2
+}

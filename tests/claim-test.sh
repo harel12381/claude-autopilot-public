@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Tests ap-claim, the claims on issues that every computer shares, against a throwaway bare
+# repository as origin and a fake `gh` (first on PATH):
+#   - take: a free issue becomes yours; an issue you hold already counts; an issue another person
+#     or another computer of yours holds stops it, takes nothing, and says who holds it; a group
+#     is all or nothing;
+#   - many computers take the same issue at the same moment: exactly one wins, the others say who;
+#   - take --force: takes the issue from its holder, writes who took it from whom on the issue,
+#     and many forces at once still leave one holder;
+#   - release: only your own claims, all or nothing; check: exit 0 only when every one is yours;
+#   - list (and --tsv); prune: removes the claims of closed issues, and keeps one gh cannot
+#     answer for;
+#   - ap-git-sync push refuses a branch whose issue someone else holds, and pushes when it is yours
+#     or nobody's;
+#   - a claim never runs out: a week-old claim still stops take.
+#
+#   bash tests/claim-test.sh
+set -uo pipefail
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+FAILED=0
+fail() { echo "claim-test: $*" >&2; FAILED=1; }
+
+g init -q --bare -b main "$T/origin.git" || exit 1
+clone() { # name: a checkout of origin, as one computer's main checkout
+  g clone -q "$T/origin.git" "$T/$1" 2>/dev/null || exit 1
+  write_config "$T/$1" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main" }'
+  echo ".claude/" >>"$T/$1/.git/info/exclude"
+}
+clone a
+g -C "$T/a" commit -q --allow-empty -m init && g -C "$T/a" push -q origin main || exit 1
+clone b
+clone c
+
+mkdir "$T/bin"
+cat >"$T/bin/gh" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$T/gh-calls"
+case "\$*" in
+  "issue comment"*) [ -z "\${FAKE_GH_FAIL:-}" ] || exit 1 ;;
+  "issue view"*) set -- \$*; case " \${FAKE_CLOSED:-} " in *" \$3 "*) echo CLOSED ;; *" x\$3 "*) exit 1 ;; *) echo OPEN ;; esac ;;
+  "api user"*) echo gh-login ;;
+  *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$T/bin/gh"
+export PATH="$T/bin:$PATH"
+
+as() { # checkout, user, computer, ap-claim args...: ap-claim as that person on that computer
+  (cd "$T/$1" && AP_CLAIM_USER=$2 AP_CLAIM_COMPUTER=$3 ap-claim "${@:4}")
+}
+expect() { # what, wanted exit, the words that must be there (or ""), command...
+  local what=$1 want=$2 words=$3 out rc
+  shift 3
+  out=$("$@" 2>&1); rc=$?
+  [ "$rc" = "$want" ] || fail "$what: exit $rc, want $want: $out"
+  [ -z "$words" ] || grep -qF -- "$words" <<<"$out" || fail "$what: no '$words' in: $out"
+}
+on_origin() { g -C "$T/origin.git" for-each-ref --format='%(refname)' refs/ap-claims/ | sort | paste -sd' ' -; }
+
+# take, check, the same person, another computer, another person
+expect "take a free issue" 0 "#47: yours (dana on pc)" as a dana pc take 47
+expect "take it again" 0 "#47: already yours" as a dana pc take '#47'
+expect "check it" 0 "#47: yours" as a dana pc check 47
+expect "the same person on another computer" 1 "#47: held by dana on pc since" as b dana laptop take 47
+expect "another person" 1 "#47: held by dana on pc since" as b sam pc2 take 47
+expect "check by another" 1 "#47: not yours: held by dana" as b sam pc2 check 47
+expect "check of no claim" 1 "#9: not yours: no claim" as a dana pc check 9
+
+# a group is all or nothing
+expect "a group with a held issue" 1 "#47: held by dana" as b sam pc2 take 48 47 49
+[ "$(on_origin)" = "refs/ap-claims/47" ] || fail "a failed group left claims: $(on_origin)"
+expect "a free group, run id" 0 "#49: yours" as b sam pc2 take --run r1 48 49
+grep -qx "run: r1" <<<"$(g -C "$T/origin.git" cat-file commit refs/ap-claims/48)" || fail "the run id is not in the claim"
+
+# list
+expect "list" 0 "#48: sam on pc2 since" as a dana pc list
+expect "list marks yours" 0 "#47: dana on pc since" as a dana pc list
+grep -q "^#47: .*(yours)$" <<<"$(as a dana pc list)" || fail "list does not mark #47 as yours"
+tsv=$(as a dana pc list --tsv | awk -F'\t' '$1 == 47 { print $3, $4, $7 }')
+[ "$tsv" = "dana pc 1" ] || fail "list --tsv for #47: '$tsv'"
+
+# release: only yours, all or nothing
+expect "release another's" 1 "#47: held by dana on pc" as b sam pc2 release 47 48
+[ "$(on_origin)" = "refs/ap-claims/47 refs/ap-claims/48 refs/ap-claims/49" ] || fail "a failed release removed claims: $(on_origin)"
+expect "release yours" 0 "#48: released" as b sam pc2 release 48 49
+[ "$(on_origin)" = "refs/ap-claims/47" ] || fail "release left: $(on_origin)"
+expect "release no claim" 0 "#48: no claim" as b sam pc2 release 48
+
+# a claim never runs out: a claim from long ago still holds
+old=$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x \
+  g -C "$T/c" commit-tree "$(g -C "$T/c" mktree </dev/null)" -m "ap-claim #50" \
+  -m $'user: lee\ncomputer: old\nsince: 2020-01-01T00:00:00Z')
+g -C "$T/c" push -q origin "$old:refs/ap-claims/50" || fail "could not push an old claim"
+expect "an old claim holds" 1 "#50: held by lee on old since 2020-01-01 00:00 UTC" as a dana pc take 50
+
+# take --force: from its holder, with a comment on the issue
+rm -f "$T/gh-calls"
+expect "take --force" 0 "#50: yours (dana on pc)" as a dana pc take --force 50
+grep -q "issue comment 50 --repo o/n --body \*\*Taken over.\*\* dana on pc took this issue on purpose from lee on old since 2020-01-01" "$T/gh-calls" ||
+  fail "take --force wrote no comment: $(cat "$T/gh-calls" 2>/dev/null)"
+expect "the old holder" 1 "#50: not yours: held by dana on pc" as c lee old check 50
+FAKE_GH_FAIL=1 expect "take --force, comment fails" 3 "could not be written" as c lee old take --force 50
+expect "taken back all the same" 0 "#50: yours" as c lee old check 50
+
+# many computers, the same issue, the same moment: exactly one wins
+race() { # issue, extra take args...: starts 6 takes at once, prints how many won
+  local i
+  for i in 1 2 3 4 5 6; do
+    [ -d "$T/r$i" ] || clone "r$i"
+    (cd "$T/r$i" && AP_CLAIM_USER="u$i" AP_CLAIM_COMPUTER="m$i" ap-claim take "${@:2}" "$1" >"$T/race-$i" 2>&1; echo $? >"$T/race-$i.rc") &
+  done
+  wait
+  cat "$T"/race-*.rc | grep -cx 0
+}
+won=$(race 60)
+[ "$won" = 1 ] || fail "6 takes at once: $won won ($(cat "$T"/race-*))"
+holder=$(g -C "$T/origin.git" cat-file commit refs/ap-claims/60 | sed -n 's/^user: //p')
+grep -qx 0 "$T/race-${holder#u}.rc" || fail "the winner ($holder) is not the one that holds #60"
+grep -hq "held by $holder on" "$T"/race-*[!c] || fail "the losers do not say who holds #60: $(cat "$T"/race-*[!c])"
+won=$(race 60 --force)
+[ "$won" -ge 1 ] || fail "6 forces at once: none won"
+expect "one holder after the forces" 0 "#60:" as a dana pc list
+
+# prune: the claims of closed issues; one gh cannot answer for stays, and prune says so
+expect "prune" 2 "#47: closed, claim removed (dana on pc" env FAKE_CLOSED="47 x50" bash -c "cd '$T/a' && AP_CLAIM_USER=dana AP_CLAIM_COMPUTER=pc ap-claim prune"
+[ "$(on_origin)" = "refs/ap-claims/50 refs/ap-claims/60" ] || fail "prune left: $(on_origin)"
+
+# ap-git-sync push: not a branch of an issue someone else holds
+(cd "$T/a" && g switch -q -c fix/50-thing && g commit -q --allow-empty -m w) || fail "no branch"
+expect "push, issue held by another" 1 "#50 is held by lee on old" env AP_CLAIM_USER=dana AP_CLAIM_COMPUTER=pc ap-git-sync -C "$T/a" push
+expect "push, issue yours" 0 "origin/fix/50-thing is HEAD" env AP_CLAIM_USER=lee AP_CLAIM_COMPUTER=old ap-git-sync -C "$T/a" push
+(cd "$T/a" && g switch -q -c fix/77-free && g commit -q --allow-empty -m w) || fail "no branch"
+expect "push, no claim" 0 "origin/fix/77-free is HEAD" env AP_CLAIM_USER=dana AP_CLAIM_COMPUTER=pc ap-git-sync -C "$T/a" push
+
+# usage
+expect "no numbers" 2 "usage" as a dana pc take
+expect "not a number" 2 "usage" as a dana pc take x1
+
+[ $FAILED = 0 ] && echo "claim-test: passed"
+exit $FAILED

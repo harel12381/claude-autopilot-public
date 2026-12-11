@@ -16,6 +16,8 @@
 #     24 hours ago, no run issue list, and no phone group;
 #   - one gh call per kind of list; a list that fails is named, and the rest still shows;
 #   - it changes nothing: the checkouts and the runs' files are as before;
+#   - the claims (ap-claim): an issue someone else holds is in progress with its holder, and a
+#     claim 7 days old is in old_claims; claims that cannot be read are an error line;
 #   - plain text without --json; no .claude/ap.json repo: exit 2.
 #
 #   bash tests/status-test.sh
@@ -27,7 +29,7 @@ trap 'rm -rf "$T"' EXIT
 FAILED=0
 fail() { echo "status-test: $*" >&2; FAILED=1; }
 M=$T/main
-g init -q -b main "$M" && g -C "$M" commit -q --allow-empty -m init || exit 1
+g init -q -b main "$M" && g -C "$M" commit -q --allow-empty -m init && add_origin "$M" || exit 1
 echo ".claude/" >>"$M/.git/info/exclude"
 write_config "$M" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main" }'
 
@@ -256,6 +258,29 @@ FAKE_GH_FAIL=issues status noissues-text
 grep -qx "Open issues: unknown (their list could not be read)" "$T/noissues-text.out" ||
   fail "no issue list: $(cat "$T/noissues-text.out")"
 grep -q "(0)" "$T/noissues-text.out" && fail "no issue list: a group shows (0)"
+
+# Claims: an issue someone else holds is in progress, with its holder; a claim 7 days old or more
+# is in old_claims; claims that cannot be read are an error, not the end of the report.
+old_claim() { # issue, user, computer, since: a claim pushed to origin as ap-claim makes it
+  local c
+  c=$(g -C "$M" commit-tree "$(g -C "$M" mktree </dev/null)" -m "ap-claim #$1" \
+    -m "user: $2"$'\n'"computer: $3"$'\n'"since: $4") && g -C "$M" push -q origin "$c:refs/ap-claims/$1"
+}
+old_claim 2 sam pc2 2020-01-01T00:00:00Z || fail "no claim on #2"
+(cd "$M" && ap-claim take 3 >/dev/null) || fail "no claim on #3"
+status claims --json --max 20
+is claims "[i.get('held') for i in r['groups']['in_progress']['items'] if i['number'] == 2]" '["sam on pc2 since 2020-01-01 00:00 UTC"]'
+is claims "2 in $(numbers ready)" "false"
+is claims "[(c['number'], c['mine']) for c in r['old_claims']]" '[[2, false]]'
+status claims-text
+{ grep -qF "  #2 " "$T/claims-text.out" && grep -qF "(held by sam on pc2 since 2020-01-01 00:00 UTC, " "$T/claims-text.out"; } ||
+  fail "claims text: $(cat "$T/claims-text.out")"
+grep -qF "Claims older than 7 days (1):" "$T/claims-text.out" || fail "claims text: no old claims: $(cat "$T/claims-text.out")"
+g -C "$M" remote set-url origin "$T/nowhere.git"
+status noclaims --json
+is noclaims "[e for e in r['errors'] if e.startswith('claims:')] != []" "true"
+g -C "$M" remote set-url origin "$M.origin.git"
+g -C "$M" push -q origin :refs/ap-claims/2 :refs/ap-claims/3 || fail "could not remove the claims"
 
 # The end of the run: no run part any more.
 (cd "$M" && ap-run end "$run" >/dev/null 2>&1)

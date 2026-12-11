@@ -4,7 +4,8 @@
 #
 #   ap-git-sync fetch [args]     # git fetch origin [args], one worktree at a time
 #   ap-git-sync pull             # fetch, then move this branch forward to its upstream (--ff-only)
-#   ap-git-sync push             # push this branch to origin/<the same name>; fails unless it arrived
+#   ap-git-sync push             # push this branch to origin/<the same name>; fails unless it arrived,
+#                                # and refuses while someone else holds the branch's issue (ap-claim)
 #   ap-git-sync pushed           # exit 0 only when origin/<this branch> on the remote is HEAD
 #   ap-git-sync new-branch <b>   # fetch, then a new branch <b> from origin/<main>, in a clean tree
 #   ap-git-sync -C <dir> ...     # the same, in that worktree (as git -C)
@@ -91,6 +92,18 @@ case $cmd in
         echo "ap-git-sync: never push $b, a main branch: push a topic branch and open a pull request" >&2
         exit 1 ;;
     esac
+    # An issue someone else holds (ap-claim) was taken from this agent: its work stops here.
+    if [[ $b =~ ^[^/]+/([0-9]+)- ]]; then
+      # shellcheck source=plugins/ap/lib/claims.sh
+      if ! { source "$LIB/claims.sh" && claims_load; }; then
+        echo "ap-git-sync: not pushed: the claims cannot be read" >&2; exit 1
+      fi
+      line=$(claim_line "${BASH_REMATCH[1]}")
+      if [ -n "$line" ] && [ "$(cut -f7 <<<"$line")" != 1 ]; then
+        echo "ap-git-sync: not pushed: #${BASH_REMATCH[1]} is held by $(claim_who "$line"). Stop work on it (ap-claim list)" >&2
+        exit 1
+      fi
+    fi
     lock push
     # The remote's branch is what counts: git push can fail after the branch arrived (the local
     # copy of origin/<branch> could not be written), and a push can say little when it did not.
