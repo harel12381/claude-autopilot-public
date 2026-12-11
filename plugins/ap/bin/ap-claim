@@ -69,7 +69,7 @@ case $cmd in
     done
     ns=$(numbers "$@") || exit 2
     ME_USER=$(claim_user) || exit 2
-    ME_COMPUTER=$(claim_computer)
+    ME_COMPUTER=$(claim_computer) || exit 2
     claims_load || exit 2
     args=() held=() got=() taken_from=()
     for n in $ns; do
@@ -94,12 +94,13 @@ case $cmd in
     fi
     if [ ${#args[@]} -gt 0 ] && ! push_claims "${args[@]}"; then
       claims_load || exit 2
-      for n in $ns; do
-        line=$(claim_line "$n")
-        [ -z "$line" ] || [ "$(cut -f7 <<<"$line")" = 1 ] || echo "#$n: held by $(claim_who "$line")"
-      done
-      echo "ap-claim: nothing taken: another computer claimed an issue at the same moment" >&2
-      exit 1
+      # shellcheck disable=SC2086 # the numbers, one word each
+      if [ $force = 0 ] && claims_held_by_others $ns; then
+        echo "ap-claim: nothing taken: another computer claimed an issue at the same moment" >&2
+        exit 1
+      fi
+      echo "ap-claim: nothing taken: git could not push the claims (its words are above)" >&2
+      exit 2
     fi
     for n in "${got[@]}"; do echo "#$n: yours ($ME_USER on $ME_COMPUTER)"; done
     rc=0
@@ -127,7 +128,13 @@ case $cmd in
     done
     [ $bad = 0 ] || { echo "ap-claim: nothing released" >&2; exit 1; }
     if [ ${#args[@]} -gt 0 ]; then
-      push_claims "${args[@]}" || { echo "ap-claim: nothing released: a claim changed meanwhile (ap-claim list)" >&2; exit 1; }
+      if ! push_claims "${args[@]}"; then
+        claims_load || exit 2
+        # shellcheck disable=SC2086 # the numbers, one word each
+        claims_held_by_others $ns && { echo "ap-claim: nothing released: someone took a claim meanwhile" >&2; exit 1; }
+        echo "ap-claim: nothing released: git could not push (its words are above)" >&2
+        exit 2
+      fi
       for ((i = 1; i < ${#args[@]}; i += 2)); do echo "#${args[i]##*/}: released"; done
     fi ;;
   check)

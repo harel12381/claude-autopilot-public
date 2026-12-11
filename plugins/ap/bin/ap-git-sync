@@ -98,9 +98,8 @@ case $cmd in
       if ! { source "$LIB/claims.sh" && claims_load; }; then
         echo "ap-git-sync: not pushed: the claims cannot be read" >&2; exit 1
       fi
-      line=$(claim_line "${BASH_REMATCH[1]}")
-      if [ -n "$line" ] && [ "$(cut -f7 <<<"$line")" != 1 ]; then
-        echo "ap-git-sync: not pushed: #${BASH_REMATCH[1]} is held by $(claim_who "$line"). Stop work on it (ap-claim list)" >&2
+      if held=$(claims_held_by_others "${BASH_REMATCH[1]}"); then
+        echo "ap-git-sync: not pushed: ${held/: held/ is held}. Stop work on it (ap-claim list)" >&2
         exit 1
       fi
     fi

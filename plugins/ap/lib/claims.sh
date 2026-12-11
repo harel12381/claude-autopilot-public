@@ -17,9 +17,10 @@
 # same moment never both win. A claim never runs out: it ends when its holder gives it back, when
 # its issue is closed (ap-claim prune), or when someone takes it on purpose (ap-claim take --force).
 #
-# The holder is a person on one computer: the GitHub login (gh api user, kept in the run folder
-# after the first ask) and the computer's name. AP_CLAIM_USER and AP_CLAIM_COMPUTER set them
-# instead (the tests do).
+# The holder is a person on one computer: the GitHub login (gh api user) and the computer's name
+# (uname -n). Both are kept in the run folder the first time, and read from there after: a Mac's
+# name changes with the network, and a claim must stay its holder's. AP_CLAIM_USER and
+# AP_CLAIM_COMPUTER set them instead (the tests do).
 #
 # The claims are read from a copy under refs/ap-claims/* in the shared .git folder, fetched fresh
 # by claims_fetch under ap-git-sync's lock (two fetches at once fail in one .git folder).
@@ -41,7 +42,12 @@ claim_user() { # the GitHub login of this computer's gh; asked once, then kept
   echo "$login"
 }
 
-claim_computer() { echo "${AP_CLAIM_COMPUTER:-$(uname -n)}"; }
+claim_computer() { # this computer's name, as its first claim kept it
+  local f=$CLAIMS_COMMON/ap-autopilot/claim-computer
+  if [ -n "${AP_CLAIM_COMPUTER:-}" ]; then echo "$AP_CLAIM_COMPUTER"; return 0; fi
+  if [ ! -s "$f" ]; then mkdir -p "${f%/*}" && uname -n >"$f" || return 2; fi
+  cat "$f"
+}
 
 claims_fetch() { # the claims on origin into refs/ap-claims/*, the gone ones removed; 2: it failed
   local lock=$CLAIMS_COMMON/ap-git.lock rc=0
@@ -64,7 +70,7 @@ claim_fields() { # sha: "<user>\t<computer>\t<since>\t<run>" from its commit mes
 claims_tsv() { # the fetched claims, one per line: issue, sha, user, computer, since, run, mine (1/0)
   local me_user me_computer n sha fields mine
   me_user=$(claim_user) || return 2
-  me_computer=$(claim_computer)
+  me_computer=$(claim_computer) || return 2
   git for-each-ref --format='%(refname:lstrip=2) %(objectname)' "$CLAIMS/" |
     while read -r n sha; do
       [[ $n =~ ^[0-9]+$ ]] || continue
@@ -77,6 +83,17 @@ claims_tsv() { # the fetched claims, one per line: issue, sha, user, computer, s
 
 claim_line() { # issue: its line of claims_tsv, or nothing
   awk -F'\t' -v n="$1" '$1 == n' <<<"$CLAIMS_NOW"
+}
+
+claims_held_by_others() { # issues...: "#N: held by ..." for each one someone else holds; 1 when none
+  local n line found=1
+  for n in "$@"; do
+    line=$(claim_line "$n")
+    if [ -n "$line" ] && [ "$(cut -f7 <<<"$line")" != 1 ]; then
+      echo "#$n: held by $(claim_who "$line")"; found=0
+    fi
+  done
+  return $found
 }
 
 claim_who() { # a claims_tsv line: "dana on dana-pc since 2026-12-11 10:00 UTC"

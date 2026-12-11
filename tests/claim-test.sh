@@ -12,7 +12,9 @@
 #     answer for;
 #   - ap-git-sync push refuses a branch whose issue someone else holds, and pushes when it is yours
 #     or nobody's;
-#   - a claim never runs out: a week-old claim still stops take.
+#   - a claim never runs out: a week-old claim still stops take;
+#   - a push that fails for another reason is exit 2, never "held";
+#   - the computer's name is kept the first time, and read from there after.
 #
 #   bash tests/claim-test.sh
 set -uo pipefail
@@ -134,6 +136,21 @@ expect "push, issue held by another" 1 "#50 is held by lee on old" env AP_CLAIM_
 expect "push, issue yours" 0 "origin/fix/50-thing is HEAD" env AP_CLAIM_USER=lee AP_CLAIM_COMPUTER=old ap-git-sync -C "$T/a" push
 (cd "$T/a" && g switch -q -c fix/77-free && g commit -q --allow-empty -m w) || fail "no branch"
 expect "push, no claim" 0 "origin/fix/77-free is HEAD" env AP_CLAIM_USER=dana AP_CLAIM_COMPUTER=pc ap-git-sync -C "$T/a" push
+
+# a push that fails for another reason than a claim (no origin there): exit 2, not "held"
+(cd "$T/c" && g remote set-url --push origin "$T/nowhere.git") || fail "no push url"
+expect "take, push fails" 2 "git could not push the claims" as c lee old take 70
+expect "release, push fails" 2 "git could not push" as c lee old release 50
+(cd "$T/c" && g remote set-url --push origin "$T/origin.git") || fail "no push url"
+
+# the computer's name is kept the first time: a new name later still holds the old claims
+(cd "$T/c" && env -u AP_CLAIM_COMPUTER AP_CLAIM_USER=lee ap-claim take 71 >/dev/null) || fail "no claim on #71"
+first=$(cat "$T/c/.git/ap-autopilot/claim-computer")
+[ "$first" = "$(uname -n)" ] || fail "the computer's name kept: '$first'"
+echo renamed-pc >"$T/c/.git/ap-autopilot/claim-computer"
+expect "a renamed computer is another" 1 "held by lee on $first" env -u AP_CLAIM_COMPUTER AP_CLAIM_USER=lee bash -c "cd '$T/c' && ap-claim check 71"
+echo "$first" >"$T/c/.git/ap-autopilot/claim-computer"
+expect "the kept name holds it" 0 "#71: yours" env -u AP_CLAIM_COMPUTER AP_CLAIM_USER=lee bash -c "cd '$T/c' && ap-claim check 71"
 
 # usage
 expect "no numbers" 2 "usage" as a dana pc take
