@@ -8,9 +8,6 @@ goes through your questions one at a time.
 
 ## Install
 
-The repository is private: the computer needs a git login to GitHub first (`gh auth login`, then
-`gh auth setup-git`).
-
 In Claude Code, in your project:
 
 ```
@@ -20,6 +17,24 @@ In Claude Code, in your project:
 
 Then `/ap:setup`. To turn it on for everyone who opens the project, `/ap:setup` prints the lines
 for the project's `.claude/settings.json`.
+
+### Updates
+
+Claude Code updates a plugin by itself when two things are set. A new version loads in the next
+session (or after `/reload-plugins`).
+
+1. **In the project**, once: `"autoUpdate": true` beside the marketplace's `source` in
+   `.claude/settings.json` (it is in the lines that `/ap:setup` prints). For a marketplace that is
+   not Anthropic's, it is off until you turn it on.
+2. **On each computer that uses the Claude desktop app**, once: in `~/.claude/settings.json`
+   ```json
+   "env": { "FORCE_AUTOUPDATE_PLUGINS": "1" }
+   ```
+   The app starts its sessions with `DISABLE_AUTOUPDATER=1`, which stops plugin updates too, and
+   Claude Code does not read this key from a project's settings. Only in a terminal: not needed.
+
+By hand, at any time: `claude plugin marketplace update claude-autopilot`, then `claude plugin
+update ap@claude-autopilot --scope project` in the project's folder.
 
 Needs: `git` 2.31 or newer, `gh` (logged in), bash 5 or newer (Git Bash on Windows; on macOS
 `brew install bash`), `python3` (or `python`). With a board: `gh auth refresh -s project` (`gh
@@ -60,6 +75,8 @@ What only your project needs (how to see a change on screen, ports, design rules
 | Command | What it does |
 |---|---|
 | `/ap:run` | Away mode: every open issue that waits for nobody, until none is left. The issues a stop left in the middle come first, then the look-back issues you said yes or no to. `/ap:run 12 15`: only those. `/ap:run X3`: three helpers at once, each in its own worktree. `/ap:run only area:api`, `only area:app,area:map` (either one), `not area:engine`: a label limit (every `P0` is still taken). |
+| `/ap:work` | You are at the computer and want the work to go on by itself: it offers three or four things to work on, also ones that wait for you, and you pick. Then it works as `/ap:run`, but asks you at once when it needs you. `/ap:work 12 15`: these, with no menu. `/ap:work bugs X2`: a menu of bugs, two helpers at once. |
+| `/ap:quick <list>` | A list of small things to fix, done one after another without a stop: one branch, one commit per fix. At the end one check, one pull request, and one issue that records all of it and is closed at once, with the other issues the list solved. |
 | `/ap:bugs`, `/ap:features`, `/ap:tests`, `/ap:chores` | `/ap:run` with only that kind of issue. With a label limit too: `/ap:bugs only area:app` is the bugs of `area:app`. |
 | `/ap:stop`, `/ap:stopnow`, `/ap:stop-in <min>`, `/ap:stop-after <n>` | End a run: when each helper has finished, at once, after a time, or after the running issues and n more (the rule: "Stopping a run" in `skills/run/SKILL.md`). |
 | `/ap:waiting`, `/ap:waiting-all` | Your questions from the issues, one at a time; your answers are written on them. |

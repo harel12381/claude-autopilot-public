@@ -9,6 +9,8 @@
 #   - with a board, the <BOARD> line names it; without one, the line is gone;
 #   - a helper of a parallel run gets its slot and worktree lines, --older-than 90 on its cleanup,
 #     and the note last;
+#   - with --here (the owner is at the computer) a helper gets briefs/here.md, filled in, after the
+#     project's part; without it, it does not; no other brief takes --here;
 #   - a word it cannot fill (a reviewer with no --pr, no check set) is an error, and no file is
 #     written; an unknown brief or option is an error.
 set -uo pipefail
@@ -57,6 +59,18 @@ grep -q 'bash clean.sh --older-than 90`' "$f" || fail "a parallel helper's clean
 [ "$(tail -1 "$f")" = "Only the README." ] || fail "the note is not the last line"
 run helper --run 11 --n 9 --note "Keep <THIS> word."; rc=$?
 [ $rc = 0 ] || fail "a note with a <WORD> in it: exit $rc ($(cat "$T/err"))"
+
+HERE_LINE="**Ada is at the computer**"
+grep -qF "$HERE_LINE" "$f" && fail "a helper with no --here is told that the owner is here"
+run helper --run 11 --n 10 --here --slot 1 --note "Only the README."; rc=$?
+f=$B/helper-11-10.md
+[ $rc = 0 ] || fail "helper --here: exit $rc ($(cat "$T/err"))"
+left "$f" '<PR>'
+n=$(grep -n 'Run the tests with make' "$f" | cut -d: -f1)
+[ -n "$n" ] && tail -n +"$n" "$f" | grep -qF "$HERE_LINE" || fail "helper --here: no part for an owner who is here, after the project's"
+grep -qx 'Your slot is 1.' "$f" && [ "$(tail -1 "$f")" = "Only the README." ] || fail "helper --here: the options after it are lost"
+run planner --run 11 --n 7 --here; rc=$?
+[ $rc = 2 ] || fail "planner --here: exit $rc, not 2"
 
 run reviewer --run 11 --n 8 --pr 52; rc=$?
 f=$B/reviewer-11-pr52.md

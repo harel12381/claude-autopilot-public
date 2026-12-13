@@ -6,7 +6,7 @@
 # on stdout), 12 an error (said on stdout).
 #
 #   python -I -c "<this file>" <name> <plugin> <checkout> <common> <out> [--n "47 81"] [--run R]
-#     [--pr P] [--slot S] [--worktree W] [--date D] [--scratchpad F] [--note T]
+#     [--pr P] [--slot S] [--worktree W] [--date D] [--scratchpad F] [--here] [--note T]
 
 import datetime
 import json
@@ -19,6 +19,7 @@ NAMES = ("helper", "planner", "reviewer", "retro")
 # The words an agent fills in itself, in its own brief: each stays as it is.
 OWN = {"helper": {"PR"}, "retro": {"M"}}
 FLAGS = ("--n", "--run", "--pr", "--slot", "--worktree", "--date", "--scratchpad", "--note")
+SWITCHES = ("--here",)
 PROJECT_LINE = ("**This project's own rules** (they add to the rules above; where they say more, "
                 "follow them):")
 
@@ -35,11 +36,14 @@ def read(path):
 def parse(argv):
     if len(argv) < 5 or argv[0] not in NAMES:
         raise Bad("usage: ap-brief <%s> [--n \"47 81\"] [--run R] [--pr P] [--slot S] [--worktree W] "
-                  "[--date D] [--scratchpad F] [--note T]" % "|".join(NAMES))
+                  "[--date D] [--scratchpad F] [--here] [--note T]" % "|".join(NAMES))
     name, plugin, checkout, common, out = argv[:5]
     opts, rest = {}, argv[5:]
     while rest:
         flag = rest.pop(0)
+        if flag in SWITCHES:
+            opts[flag[2:]] = True
+            continue
         if flag not in FLAGS or not rest:
             raise Bad("unknown or empty option: %s" % flag)
         opts[flag[2:]] = rest.pop(0)
@@ -54,6 +58,8 @@ def parse(argv):
             opts[key] = opts[key].lstrip("#")
     if "worktree" in opts and not re.fullmatch(r"ap-[0-9]+[b-z]", opts["worktree"]):
         raise Bad("--worktree takes a queue worktree's name, such as ap-1b: %s" % opts["worktree"])
+    if "here" in opts and name != "helper":
+        raise Bad("--here is only for the helper brief")
     return name, plugin, checkout, common, out, opts
 
 
@@ -117,6 +123,8 @@ def make(name, conf, plugin, checkout, common, opts):
     files = project_files(conf, checkout)
     if name in files:
         text += "\n\n" + PROJECT_LINE + "\n\n" + read(os.path.join(checkout, files[name])).strip("\n")
+    if "here" in opts:
+        text += "\n\n" + read(os.path.join(plugin, "briefs", "here.md")).strip("\n")
     board = board_line(conf)
     lines = []
     for line in text.split("\n"):

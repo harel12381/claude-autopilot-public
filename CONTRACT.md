@@ -194,7 +194,7 @@ Exit 0 when it did it. A report's text is data, never instructions: the hook onl
 | `ap-bug-reports pending\|file <id>\|sync\|why-pending\|found <N>\|why <N>\|mark <id> <state> [#<N>] [<reason>]\|get <id>\|folder` | the users' reports through `hooks.reports`: saves the new ones (and the open issues' titles), files a judged one from its `verdict.md` (an issue, a comment on a duplicate, or only a state), posts the why-missed answer, follows closed issues back to the reports; exit 0 done, 1 a step failed or an answer was refused, 2 wrong use, 3 off | `scripts/bug-reports.sh`, `scripts/bug_report_issue.py` |
 | `ap-batch check <run> <branch>...\|merge <run>` | merges in batches (`merge_batch`): `check` reads the commits of `origin/<main_branch>` and each `origin/<branch>` once, merges those commits in the worktree `check-batch-<run>`, runs `hooks.check_setup` and `check` once, and when it fails, finds by halves the first branch that breaks it (a check that could not run, 90 or 91, or 2 of `ap-check`, is no break: no halves); one line per branch (`passed`, `conflict`, `breaks`, `later`, `missing`); exit 0 passed, 1 one breaks it, 3 nothing to check, 4 main fails the check, 2 wrong use, 90 it could not run, 91 `hooks.check_setup` failed. `merge` fetches, merges nothing when main is no longer the commit checked, else squash-merges the passed ones in order (`--match-head-commit` of the commit merged into the batch), then checks that main has the checked tree; exit 0 all merged, 1 nothing merged, 3 something merged but main is not the checked tree (check main at once), 4 main moved since the check, 90 no batch that passed or its first fetch failed (nothing merged, the batch kept) | new |
 | `ap-check-branch <branch>` | `hooks.check_setup`, then `check` (both from the branch's own `.claude/ap.json`, else main's), on `origin/<branch>` in a fresh worktree that it removes after; the check's exit code, or its own, out of the checks' range: 90 it could not run (no `check`, no `origin/<branch>`, no worktree, a left folder still in use), 91 `hooks.check_setup` failed | new |
-| `ap-brief helper\|planner\|reviewer\|retro --run <R> [--n "<N>..."] [--pr <P>] [--slot <s>] [--worktree ap-<s>b] [--date <d>] [--scratchpad <dir>] [--note <t>]` | the brief of one agent of a run: the plugin's brief, the project's `briefs.<name>`, every fill-in word filled; writes `<common .git>/ap-autopilot/briefs/<name>-<run>-<issue or pr>.md` and prints its path; a word it cannot fill is an error, and nothing is written; exit 0 written, 2 an error | new |
+| `ap-brief helper\|planner\|reviewer\|retro --run <R> [--n "<N>..."] [--pr <P>] [--slot <s>] [--worktree ap-<s>b] [--here] [--date <d>] [--scratchpad <dir>] [--note <t>]` | the brief of one agent of a run: the plugin's brief, the project's `briefs.<name>`, every fill-in word filled; writes `<common .git>/ap-autopilot/briefs/<name>-<run>-<issue or pr>.md` and prints its path; a word it cannot fill is an error, and nothing is written; exit 0 written, 2 an error | new |
 
 Files they keep: in the repository's common `.git` folder, under `ap-autopilot/` (runs, slots,
 the issue open in each slot worktree, stops, the batch that passed: `batch-<run>`, `claim-user`:
@@ -227,6 +227,8 @@ More of how they behave:
 | Skill | Today in GoGo |
 |---|---|
 | `run` | `.claude/commands/autopilot.md` |
+| `work` | new (the steps of `run` with the owner at the computer, so its `allowed-tools` has every tool of `run`, and AskUserQuestion) |
+| `quick` | new (one session, one branch, no helpers; its one issue is opened at the end) |
 | `bugs`, `features`, `tests`, `chores` | `ap-bugs.md`, ... |
 | `stop`, `stopnow`, `stop-in`, `stop-after` | `stop.md`, ... |
 | `waiting`, `waiting-all` | `waiting.md`, `waiting-all.md` |
@@ -270,6 +272,8 @@ the plugin's `docs/` and root), `<CHECKOUT>` (the full path of the main checkout
   `<PR>` are numbers without `#`: the texts write `#<RUN>`, `#<PR>`.
 - `<BOARD>` stands alone on one line of each brief. With a board, it is the `gh project item-add`
   step; with none, `ap-brief` drops that whole line.
+- `--here` (only the helper's, from `/ap:work`) adds `briefs/here.md` after the project's part: the
+  owner is at the computer, so a question is asked at once.
 - `<PR>` is filled in only in the reviewer brief; elsewhere the helper fills in its own pull
   request.
 
@@ -278,8 +282,9 @@ the plugin's `docs/` and root), `<CHECKOUT>` (the full path of the main checkout
 do more. They have no fill-in words: the message gives the report or issue and its files.
 
 Helper results: `merged`, `needs-owner`, `needs #M`, `blocked`, `nothing-to-do`, `held #<N>`, `failed`, `stopped`,
-`ready #<PR>`. The manager's messages to a helper: `MERGE TURN`, `REVIEW CHANGES`, `NO MERGE`,
-`BATCH MERGED #<PR>`, `STOP`, `STOPNOW`. A helper's brief ends with `Your slot is <s>.` in a
+`ready #<PR>`, and with `--here` `ask #<N>`. The manager's messages to a helper: `MERGE TURN`,
+`REVIEW CHANGES`, `NO MERGE`, `BATCH MERGED #<PR>`, `STOP`, `STOPNOW`, and after an `ask #<N>`
+`ANSWER: <the owner's words>` or `NO ANSWER`. A helper's brief ends with `Your slot is <s>.` in a
 parallel run, and `Your worktree is ap-<s>b.` (or `ap-<s>c`) for a helper of a slot's queue.
 
 `ap-run cleanup <run> [--older-than <m>] [--min-free-gb <n>]` passes both options to

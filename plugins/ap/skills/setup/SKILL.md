@@ -213,6 +213,9 @@ Then the commands and what each is for:
 
 - `/ap:run` (away mode: helpers take the open issues to merged pull requests), `/ap:bugs`,
   `/ap:features`, `/ap:tests`, `/ap:chores` (one kind only), `X<N>` for N at once.
+- `/ap:work` (the owner is at the computer: they pick from a menu, and are asked at once),
+  `/ap:quick <list>` (small fixes one after another, one issue at the end of the list: the one
+  exception to "every task has an issue first").
 - `/ap:stop`, `/ap:stopnow`, `/ap:stop-in <minutes>`, `/ap:stop-after <n>`.
 - `/ap:waiting`, `/ap:waiting-all` (the owner's questions, one at a time), `/ap:inbox`, `/ap:report`.
 - `/ap:status` (what goes on now), `/ap:plan` (what a run would take, and how many at once),
@@ -278,9 +281,21 @@ the owner adds them):
 
 ```json
 "extraKnownMarketplaces": {
-  "claude-autopilot": { "source": { "source": "github", "repo": "harel12381/claude-autopilot-public" } }
+  "claude-autopilot": {
+    "source": { "source": "github", "repo": "harel12381/claude-autopilot-public" },
+    "autoUpdate": true
+  }
 },
 "enabledPlugins": { "ap@claude-autopilot": true }
+```
+
+`autoUpdate` keeps the plugin new by itself. The Claude desktop app turns plugin updates off in its
+sessions; on each computer that uses the app, the owner adds this once to their own
+`~/.claude/settings.json` (Claude Code does not read it from the project's file). Say when it is
+missing there:
+
+```json
+"env": { "FORCE_AUTOUPDATE_PLUGINS": "1" }
 ```
 
 ## 8. The end
