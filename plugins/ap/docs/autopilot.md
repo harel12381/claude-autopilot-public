@@ -1,4 +1,4 @@
-# Autopilot and waiting: the two modes of work
+# Autopilot and waiting: the modes of work
 
 Read this when the owner runs `/ap:run` or `/ap:waiting`, or says they are going away and want
 the work to go on. The procedures themselves are the plugin's skills (`skills/<name>/SKILL.md`).
@@ -10,6 +10,8 @@ they block others. The commands keep those apart:
 | Command | When | What happens |
 |---|---|---|
 | `/ap:run` | The owner is away or busy | The session is a manager. A planner agent first cleans up the run's issues (missing type and size labels, duplicates, big issues, "When is it done"). Then one fresh helper agent per issue, from the branch to the merged pull request, and a fresh reviewer agent that checks each pull request before its merge. Whatever needs the owner gets `status:waiting-for-owner` and the run moves on. At the end a retro agent looks back at the run and writes proposals for the owner. The owner's phone gets a message when they are needed and when the run ends (when the project set `hooks.notify`). |
+| `/ap:work` | The owner is at the computer, and wants the work to go on by itself | A menu of three or four things to work on, also issues that wait for the owner. They pick; the questions of the picks come first; then helpers, reviews and merges as in `/ap:run`. A helper that needs the owner reports `ask #<N>`, gets the answer from the manager and goes on (`briefs/here.md`). No planner and no look back: the owner chose the list and is there to steer. |
+| `/ap:quick <list>` | The owner has a list of small fixes | The session does them itself, one after another, on one branch with one commit per fix, and writes nothing else on GitHub until the list is done. Then one review, one check, one pull request, and one issue that records every fix and is closed at once. Open issues the list solved are closed too, each with its own comment. |
 | `/ap:bugs`, `/ap:features`, `/ap:tests`, `/ap:chores` | The owner is away, and wants one kind of work | `/ap:run` that takes only the issues with that label: `type:bug`, `type:feature`, `type:test`, `type:chore`. The same as `/ap:run bugs` (and `features`, `tests`, `chores`). Other arguments work too: `/ap:bugs X2`, and a label limit with `only` and `not` (`/ap:bugs only area:app not size:L`). Every `P0` and every approved look-back issue still comes. |
 | `/ap:stopnow`, `/ap:stop`, `/ap:stop-in <X>`, `/ap:stop-after <N>` | During a run, in its chat | End the run: at once, when each helper has finished its issue, at once after X minutes, or after the running issues and N more. The same as the plain words `STOPNOW`, `STOP`, `STOP IN <X>`, `STOP AFTER <N>`. The rules: "Stopping a run" in `skills/run/SKILL.md`. |
 | `/ap:schedule` | The owner wants a run at a set time (every night) | This computer's scheduler starts a background session at that time, and it does `/ap:run` with the set arguments. It never starts beside another run: it writes that on the other run's issue and sends a phone message instead. The owner's part (the computer on, bypass permissions accepted once): `README.md`, "A run on a schedule". |
@@ -24,7 +26,8 @@ they block others. The commands keep those apart:
 | `/ap:bug-reports` | Users sent reports (bugs, feature requests) | Each new report judged by a read-only agent, the real ones filed as issues, and why the checks missed each bug. A run does it before its planner. |
 
 The loop: `/ap:run` until only waiting issues are left, `/ap:waiting` when the owner is back,
-`/ap:run` again.
+`/ap:run` again. With the owner at the computer: `/ap:work`, or `/ap:quick` for a list of small
+fixes.
 
 ## What the project gives
 

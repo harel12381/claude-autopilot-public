@@ -9,6 +9,10 @@
 #     tool that writes, starts an agent, or runs gh, git, ap-run or ap-schedule itself;
 #   - the run's list lives in one place: run's step 2 and plan both build it with ap-list;
 #   - schedule (its scheduled session does the run) allows every tool of run, and ap-schedule;
+#   - work does the run's steps with the owner there: it allows every tool of run and
+#     AskUserQuestion, its pointers name headings that are there, it starts its helpers with
+#     `--here`, and the words it and briefs/here.md use between manager and helper are the same;
+#   - quick starts no agent, and opens its issue only after the list is done;
 #   - the command table of README.md lists every skill folder (`/ap:<name>`);
 #   - every `<WORD>` of a brief is named in CONTRACT.md (brief-test checks that ap-brief fills
 #     each in), `<BOARD>` stands alone on its line (ap-brief drops the line when there is no board), and
@@ -37,10 +41,8 @@ tools() { grep -m1 '^allowed-tools:' "$1"; }
 
 run_tools=$(tools "$SKILLS/run/SKILL.md") || { echo "skills-test: run has no allowed-tools line" >&2; exit 1; }
 
-for s in stop stopnow stop-in stop-after bugs features tests chores; do
-  f=$SKILLS/$s/SKILL.md
-  [ -f "$f" ] || { fail "no skill $s ($f)"; continue; }
-  # Each pointer: the part "<heading>" of `<file>`, maybe over two lines.
+check_pointers() { # skill: each `the part "<heading>" of `<file>`` it names, maybe over two lines, is there
+  local s=$1 f=$SKILLS/$1/SKILL.md pointers p part file
   pointers=$(tr -s '\n ' '  ' <"$f" | grep -oE 'the part "[^"]+" of `[^`]+`' || true)
   [ -n "$pointers" ] || fail "$s points to no part of another file"
   while IFS= read -r p; do
@@ -53,6 +55,12 @@ for s in stop stopnow stop-in stop-after bugs features tests chores; do
     awk -v p="$part" 'sub(/^#+ /, "") && ($0 == p || index($0, p " ") == 1) { f = 1 } END { exit !f }' "$file" ||
       fail "$s points to the part \"$part\" of $file, which has no such heading"
   done <<<"$pointers"
+}
+
+for s in stop stopnow stop-in stop-after bugs features tests chores; do
+  f=$SKILLS/$s/SKILL.md
+  [ -f "$f" ] || { fail "no skill $s ($f)"; continue; }
+  check_pointers "$s"
   [ "$(tools "$f")" = "$run_tools" ] || fail "$s does not allow the same tools as run"
 done
 
@@ -82,6 +90,27 @@ for t in $(sed 's/^allowed-tools: //' <<<"$run_tools" | tr -d ','); do
   [[ " ${schedule_tools//,/} " == *" $t "* ]] || fail "schedule runs the run, but does not allow $t"
 done
 [[ $schedule_tools == *"Bash(ap-schedule:*)"* ]] || fail "schedule does not allow ap-schedule"
+
+# work: the run's steps, with the owner there.
+check_pointers work
+work_tools=$(tools "$SKILLS/work/SKILL.md") || fail "work has no allowed-tools line"
+[ "$work_tools" = "$run_tools, AskUserQuestion" ] || fail "work does not allow the tools of run and AskUserQuestion"
+for h in "0. The project's settings" "1. Before the first helper" "2. The list" "3. The run issue" \
+  "3a. New reports from users" "3b. The planner" "4. One issue at a time"; do
+  grep -qF "\"$h\"" "$SKILLS/work/SKILL.md" || fail "work does not say what becomes of run's \"$h\""
+  grep -qF "## $h" "$SKILLS/run/SKILL.md" || fail "work names run's part \"$h\", which is not there"
+done
+grep -q 'ap-brief helper --here' "$SKILLS/work/SKILL.md" || fail "work does not start its helpers with --here"
+for w in '`ask #<' '`ANSWER: <' '`NO ANSWER`'; do
+  for f in "$SKILLS/work/SKILL.md" "$PLUGIN/briefs/here.md" "$ROOT/CONTRACT.md"; do
+    grep -qF -- "$w" "$f" || fail "$(basename "$(dirname "$f")")/$(basename "$f") does not name $w"
+  done
+done
+
+# quick: one session, and nothing on GitHub before the list is done.
+[[ $(tools "$SKILLS/quick/SKILL.md") != *Agent* ]] || fail "quick starts agents"
+sed -n '/^## 1. Start/,/^## 3. The end/p' "$SKILLS/quick/SKILL.md" | grep -nE 'gh (issue|pr) ' &&
+  fail "quick writes on GitHub before the end of the list"
 
 # README's command table: the rows that start with | and name a command.
 table=$(grep -E '^\| `/ap:' "$ROOT/README.md" || true)

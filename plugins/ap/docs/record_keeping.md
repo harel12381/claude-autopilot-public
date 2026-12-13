@@ -55,6 +55,9 @@ second. Write the issue comment first, then send the chat reply.
 - One conversation that touches several topics records each on its own issue.
 - Questions with no code change still get recorded when the answer took real investigation or
   will be needed again.
+- A list of small fixes given to `/ap:quick` gets its one issue at the end of the list, not one
+  before each fix. Until then its commits are the record: one per fix, pushed at once, with the
+  problem and the cause.
 - A task that is not about the project (general research, a setup on the computer) needs no
   issue, unless the project's `CLAUDE.md` says otherwise.
 
