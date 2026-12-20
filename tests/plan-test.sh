@@ -4,7 +4,8 @@
 #   - the same order as the list, and every issue left out with why: waits for the owner, a
 #     phone check, blocked, in progress, inbox, later, a label of --leave-out, the label limit; a
 #     tracking issue is not named;
-#   - the helpers: up to 3 size:S issues next to each other with the same area:* label;
+#   - the helpers: up to 3 size:S issues next to each other with the same area:* label and the
+#     same model:* label (or none); each issue says its model;
 #   - --parallel: a P0 or an issue with no area:* label runs alone, one area at a time unless
 #     parallel-safe;
 #   - --stop-after (a group never gets more issues than are left) and --stop-in (size:S after half);
@@ -123,6 +124,22 @@ for want in "#5 P0 Main is red" "#1 P1 A area:x size:S (one helper with #2 #3)" 
   "#3 P1 C area:x size:S (one helper with #1 #2)" "#4 P1 D area:x size:S" "#17 No priority area:z size:S"; do
   grep -qxF -- "$want" "$T/text.out" || fail "text: no line '$want' in: $(cat "$T/text.out")"
 done
+
+# A model:* label names the model of the issue's helper: a group has one model.
+{
+  echo "["
+  issue 21 'Engine' P1 area:w size:S model:fable; echo ","
+  issue 22 'Engine 2' P1 area:w size:S model:fable; echo ","
+  issue 23 'Typo' P1 area:w size:S model:sonnet; echo ","
+  issue 24 'Plain' P1 area:w size:S
+  echo "]"
+} >"$T/issues.json"
+plan models --json
+is models "[i.get('model') for i in p['order']]" '["fable", "fable", "sonnet", null]'
+is models "p['helpers']" "[[21, 22], [23], [24]]"
+plan modeltext
+grep -qxF -- "#21 P1 Engine area:w size:S model:fable (one helper with #22)" "$T/modeltext.out" ||
+  fail "modeltext: no model in the line: $(cat "$T/modeltext.out")"
 
 plan bad --json --parallel two
 [ "$(cat "$T/bad.rc")" = 2 ] && grep -q "usage" "$T/bad.err" ||

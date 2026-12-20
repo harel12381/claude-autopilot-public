@@ -18,23 +18,32 @@ def label_with(names, prefix):
     return next((x for x in names if x.startswith(prefix)), None)
 
 
+def model_of(names):
+    """The model a model:<name> label asks for the issue's helper, or None."""
+    label = label_with(names, "model:")
+    return label[len("model:"):] if label else None
+
+
 def plan_item(issue, mark):
     names = labels(issue)
     item = {"number": issue["number"], "title": issue.get("title", ""), "priority": priority(issue),
             "size": label_with(names, "size:"), "area": label_with(names, "area:"),
+            "model": model_of(names),
             "parallel_safe": "parallel-safe" in names, "mark": mark}
     return {k: v for k, v in item.items() if v not in (None, "", False)}
 
 
 def small_groups(items):
     """The helpers of the list, in its order: issues next to each other with the same area:*
-    label and size:S go to one helper, at most GROUP_MAX of them."""
+    label, the same model:* label (or none) and size:S go to one helper, at most GROUP_MAX of
+    them."""
     helpers = []
     for item in items:
         last = helpers[-1] if helpers else None
         small = item.get("size") == "size:S" and item.get("area")
         if small and last and len(last) < GROUP_MAX and all(
-                i.get("size") == "size:S" and i.get("area") == item["area"] for i in last):
+                i.get("size") == "size:S" and i.get("area") == item["area"]
+                and i.get("model") == item.get("model") for i in last):
             last.append(item)
         else:
             helpers.append([item])
@@ -119,7 +128,7 @@ def line(issue, mark=""):
     if priority(issue):
         words.append(priority(issue))
     words.append(issue.get("title", ""))
-    words += [x for x in names if x.startswith("area:") or x.startswith("size:")]
+    words += [x for x in names if x.startswith(("area:", "size:", "model:"))]
     if mark:
         words.append("(%s)" % mark)
     return " ".join(words)

@@ -29,6 +29,7 @@ questions, notes, or another agent's work.
    `type:chore` for cleanup and tooling. `size:S` for a small change in a few files, `size:M` for
    one part of the product, `size:L` for several parts. Not sure of the type: leave it out.
    Never add a priority (`P0` to `P3`): that is <OWNER>'s.
+   <MODELS>
 2. **Duplicates.** Two open issues that ask for the same result, not only the same area or the
    same screen. Only when **both** are in the list and neither is one to leave alone: keep the
    older one (the lower number). On the older one, write a comment with anything the newer one

@@ -167,6 +167,23 @@ Two settings of `.claude/ap.json`, for `/ap:run X<N>`:
 from free memory and disk, the size of a built worktree and the check's time). `ap-check --stats` says how much time each saved, and
 so does the run's closing comment.
 
+## A model for each issue
+
+A label `model:<name>` on an issue (`model:fable`, `model:opus`, `model:sonnet`) picks the model of
+the helper that works on it, and of the reviewer of its pull request. `.claude/ap.json`:
+
+```json
+"models": { "default": "opus", "guide": ".claude/ap/models.md" }
+```
+
+- `default`: the model of an issue with no such label, and of the planner and the retro.
+- `guide`: your file that says which work gets which model (for example: new algorithms and the
+  hardest features get the strongest model, small text and docs changes the fastest). At the start
+  of a run, the planner gives each issue with no model label the one the guide says.
+- Small issues go to one helper only when they ask for the same model. `/ap:plan` shows the model
+  of each helper.
+- Missing: every agent runs on the session's own model.
+
 ## A run on a schedule
 
 `/ap:schedule` puts an entry in this computer's own scheduler (Task Scheduler on Windows, cron on
