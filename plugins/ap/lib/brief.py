@@ -118,6 +118,15 @@ def board_line(conf):
             % (board["number"], board["owner"]))
 
 
+def models_line(conf, checkout):
+    guide = setting(conf, "models.guide")
+    if not isinstance(guide, str) or not os.path.isfile(os.path.join(checkout, guide)):
+        return None
+    return ("An issue with no `model:*` label: add the one `%s` says for it (read that file once). "
+            "It names the model of the issue's helper; the guide's words decide, never a guess of "
+            "your own. Not sure: leave it out." % guide)
+
+
 def make(name, conf, plugin, checkout, common, opts):
     text = read(os.path.join(plugin, "briefs", name + ".md")).rstrip("\n")
     files = project_files(conf, checkout)
@@ -125,13 +134,14 @@ def make(name, conf, plugin, checkout, common, opts):
         text += "\n\n" + PROJECT_LINE + "\n\n" + read(os.path.join(checkout, files[name])).strip("\n")
     if "here" in opts:
         text += "\n\n" + read(os.path.join(plugin, "briefs", "here.md")).strip("\n")
-    board = board_line(conf)
+    whole_lines = {"<BOARD>": board_line(conf), "<MODELS>": models_line(conf, checkout)}
     lines = []
     for line in text.split("\n"):
-        if "<BOARD>" in line:
-            if board is None:
+        word = next((w for w in whole_lines if w in line), None)
+        if word:
+            if whole_lines[word] is None:
                 continue
-            line = line.replace("<BOARD>", board)
+            line = line.replace(word, whole_lines[word])
         lines.append(line)
     text = "\n".join(lines)
     v = values(name, conf, plugin, checkout, common, opts, files)

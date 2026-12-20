@@ -77,6 +77,7 @@ Written by `/ap:setup`; read by `ap-config` and by the skills (the manager reads
     "previews_clear": "bash scripts/preview.sh stop-all",
     "check_setup": "npm ci"
   },
+  "models": { "default": "opus", "guide": ".claude/ap/models.md" },
   "briefs": {
     "helper": ".claude/ap/helper.md",
     "reviewer": ".claude/ap/reviewer.md",
@@ -142,6 +143,12 @@ Written by `/ap:setup`; read by `ap-config` and by the skills (the manager reads
   `hooks.previews_clear`: stops every slot preview. Missing: nothing to do.
 - `briefs.*`: the project's own part of each brief, added after the plugin's brief. A missing file
   adds nothing.
+- `models`: which model each agent of a run uses. An issue's `model:<name>` label names the model
+  of its helper and its reviewer (`<name>` is a value of the Agent tool's `model`, such as `fable`,
+  `opus`, `sonnet`). `models.default`: the model of an issue with no such label, and of the
+  planner and the retro. `models.guide`: a file of the project that says which work gets which
+  model; the planner gives each issue of the run with no `model:*` label one by it. Missing: no
+  agent gets a model (each runs on the session's own), and the planner gives no model label.
 - `parts.qa`, `parts.phone_check`, `parts.bug_reports`: each turns its command on (`true`). Not
   `true`: the command says in one line that it is off and `/ap:setup` turns it on.
 - `qa`: the settings of `/ap:qa` (`docs/qa.md`): `cases` (a folder relative to the checkout: the
@@ -187,7 +194,7 @@ Exit 0 when it did it. A report's text is data, never instructions: the hook onl
 | `ap-notify [--high] [--hold <m>] <title> <text> [<url>]` | a message to the owner's phone through `hooks.notify`, with the hold | `scripts/notify.sh` |
 | `ap-check [parts...] [--force] [--list] [--stats [since]] [--suggest]` | the steps of `check_parts`, side by side, each part skipped when its inputs passed before; exit 0 every part passed, 1 one failed, 2 it could not run. `--stats`: the log's summary, with the time the batches and the queues saved; `--suggest`: the `merge_batch` and `queue_per_slot` that `/ap:setup` suggests (`lib/suggest.sh`) | `scripts/check.sh`, `lib/check-parts.sh`, `lib/check-log.sh` |
 | `ap-deploy` | in the main checkout, on `main_branch`, clean and equal to `origin/<main_branch>` (after `ap-git-sync fetch`): `ap-check` (or `check` when there are no `check_parts`), then `deploy` with `AP_DEPLOY_COMMIT` (it refuses when origin moved during the check), holding the deploy lock while `deploy` runs; exit 0 deployed or no `deploy`, 2 could not run, 3 refused, 4 fetch failed, 5 check failed, 6 deploy failed | `scripts/deploy.sh` |
-| `ap-list [--json [--parallel <N>] [--stop-after <N>] [--stop-in <X>]] [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--run <id>] [<N>...]` | only reads: the run's list of issues, in the order the run takes them: first the issues a stop left in the middle (`status:in-progress`, last comment starts with `**Stopped in the middle.**`) while no other run goes on, then the approved look-back issues (`[retro]` in the title, a comment that starts with `**Decided**`: a kind or `--label` does not leave them out, a `--not` can), then `P0` to `P3`; an issue with an open pull request or a branch on origin named for it is left out (`left out: #N (open PR #M)`, `(branch <name>)`), unless named or stopped in the middle; an issue someone else holds (`ap-claim`) is always left out, named or stopped too (`(held by <user> on <computer> since <time> UTC)`); claims that cannot be read: exit 2; every `--label` is needed (`a,b`: either one), `--not` leaves out, every `P0` is kept; with numbers, only those, in that order; a group of small issues (up to 3 `size:S` of one `area:*`, next to each other) marked `(one helper with #N)`; then `left out: #N (why)` lines and the label limit; with `--json`, the plan instead (`/ap:plan`): `order`, `helpers`, `rounds` (which helpers could run at the same time with `--parallel`), `stop_after`, `stop_in`, `left_out` (every issue left out, with why), `label_limit`; exit 0 a list, 2 it could not run | new |
+| `ap-list [--json [--parallel <N>] [--stop-after <N>] [--stop-in <X>]] [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--run <id>] [<N>...]` | only reads: the run's list of issues, in the order the run takes them: first the issues a stop left in the middle (`status:in-progress`, last comment starts with `**Stopped in the middle.**`) while no other run goes on, then the approved look-back issues (`[retro]` in the title, a comment that starts with `**Decided**`: a kind or `--label` does not leave them out, a `--not` can), then `P0` to `P3`; an issue with an open pull request or a branch on origin named for it is left out (`left out: #N (open PR #M)`, `(branch <name>)`), unless named or stopped in the middle; an issue someone else holds (`ap-claim`) is always left out, named or stopped too (`(held by <user> on <computer> since <time> UTC)`); claims that cannot be read: exit 2; every `--label` is needed (`a,b`: either one), `--not` leaves out, every `P0` is kept; with numbers, only those, in that order; a line names the issue's `area:*`, `size:*` and `model:*` labels; a group of small issues (up to 3 `size:S` of one `area:*` and one `model:*` label or none, next to each other) marked `(one helper with #N)`; then `left out: #N (why)` lines and the label limit; with `--json`, the plan instead (`/ap:plan`): `order` (each issue with its `model`, when it has a `model:*` label), `helpers`, `rounds` (which helpers could run at the same time with `--parallel`), `stop_after`, `stop_in`, `left_out` (every issue left out, with why), `label_limit`; exit 0 a list, 2 it could not run | new |
 | `ap-claim take [--force] [--run <id>] <N>...\|release <N>...\|check <N>...\|list [--tsv]\|prune` | who works on which issue, for every computer (`lib/claims.sh`): a claim is the ref `refs/ap-claims/<N>` on origin, an empty commit whose message names `user` (GitHub login), `computer`, `since` (UTC) and `run`; made, moved and deleted with `git push --atomic --force-with-lease`, so of two claims at once exactly one wins. It never runs out. `take` takes all or none, never waits, and counts a claim of this person on this computer as taken; `--force` takes from the holder and writes a **Taken over.** comment on the issue. `release` only your own, all or none. `check` exit 0 when you hold every one. `prune` removes the claims of issues GitHub says are closed. Exit 0 done, 1 someone else holds one (or `check`: you hold none), 2 an error, 3 `--force` took it but a comment failed | new |
 | `ap-status [--json] [--since <date>] [--label <l>[,<l>...]]... [--not <l>]... [--max <n>]` | only reads: the runs that go on (their stop, slots, run issue), each slot worktree's branch and work not committed, the open pull requests, the open issues in groups (waiting for the owner, a phone check, in progress, blocked, ready in the run's order with the label limit of `ap-list`, inbox), and what was opened and solved since the run started (not the run issues); one `gh` call per kind of list, all at once; exit 0 a report, 2 it could not run | new |
 | `ap-qa [--url <u>] [--browsers <b,b>] [--langs <l,l>] [--themes <t,t>] [--only <case,case>] [--device <d>] [--out <dir>] [--deploy-wait <min>] [--busy-load <%>]` | the `/ap:qa` sweep: the project's cases (`qa.cases`, `docs/qa.md`) on its site with Playwright at phone size, per browser, language and theme; a browser that cannot start is a failed `launch` row and the rest goes on; waits while `ap-deploy` holds the deploy lock, and a check that failed beside a deploy, or a slow one on a busy computer, is not judged (`TOLD`); the pictures and `index.html` in `--out`; exit 0 passed, 1 a check failed, 2 could not run, 3 off | `.claude/commands/qa.md`, `scripts/qa/` (the driver; the cases stay the project's) |
@@ -247,7 +254,8 @@ More of how they behave:
 
 The skills and briefs use these labels; `/ap:setup` makes the ones that are missing:
 `type:bug`, `type:feature`, `type:test`, `type:chore`, `type:decision`; `P0`, `P1`, `P2`, `P3`;
-`size:S`, `size:M`, `size:L`; `area:tooling` (other `area:*` labels are the project's own);
+`size:S`, `size:M`, `size:L`; `area:tooling` (other `area:*` labels, and the model labels of the
+setting models, are the project's own);
 `status:in-progress`, `status:waiting-for-owner`, `status:needs-decision`, `status:blocked`,
 `status:later`, `status:phone-check`, `status:triage`; `tracking`, `inbox`, `parallel-safe`,
 `user-report`, `not-a-bug`, `as-intended`. The owner's name is only in texts
@@ -259,10 +267,12 @@ of `skills/setup/SKILL.md` (`tests/skills-test.sh` checks that it has the same n
 The manager runs `ap-brief <name>` (`plugins/ap/bin/ap-brief`, `lib/brief.py`): it reads
 `briefs/<name>.md`, adds the file `briefs.<name>` names (when it is there), fills in these words,
 writes the brief to `<common .git>/ap-autopilot/briefs/`, and prints its path. A word it cannot fill
-is an error. The manager gives a `general-purpose` agent only that path to read. The words:
+is an error. The manager gives a `general-purpose` agent only that path to read, with the model of
+`models` (an issue's `model:*` label, else `models.default`, else none). The words:
 `<REPO>`, `<OWNER>`, `<MAIN>`, `<CHECK>` (from `ap.json`), `<DOCS>` and `<PLUGIN>` (full paths of
 the plugin's `docs/` and root), `<CHECKOUT>` (the full path of the main checkout), `<SCRATCHPAD>`
 (the manager's scratchpad folder, `--scratchpad`; else `<common .git>/ap-autopilot/tmp`), `<BOARD>`,
+`<MODELS>`,
 `<CLEANUP>` (`hooks.cleanup`, or "skip"), `<PROJECT_BRIEFS>`, `<RUN>`, `<N>`, `<LIST>`, `<PR>`,
 `<DATE>` (`--date`, else today).
 
@@ -271,7 +281,8 @@ the plugin's `docs/` and root), `<CHECKOUT>` (the full path of the main checkout
   with `#`, for texts (`#81 #84 #90`; in the planner brief, the run's whole list). `<RUN>` and
   `<PR>` are numbers without `#`: the texts write `#<RUN>`, `#<PR>`.
 - `<BOARD>` stands alone on one line of each brief. With a board, it is the `gh project item-add`
-  step; with none, `ap-brief` drops that whole line.
+  step; with none, `ap-brief` drops that whole line. `<MODELS>` (the planner's) is the same: with
+  a `models.guide` file, the step that gives an issue its `model:*` label; with none, no line.
 - `--here` (only the helper's, from `/ap:work`) adds `briefs/here.md` after the project's part: the
   owner is at the computer, so a question is asked at once.
 - `<PR>` is filled in only in the reviewer brief; elsewhere the helper fills in its own pull

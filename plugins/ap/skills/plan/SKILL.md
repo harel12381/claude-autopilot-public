@@ -46,7 +46,8 @@ one line and stop.
 In the owner's `chat_language` (`ap-config chat_language en`; GitHub's titles stay as they are).
 Short lines, nothing the owner does not need now. The parts, in this order; skip an empty one:
 
-1. **The order** (`order`): one line each, `<k>. #<number> <title> <priority> <size>`. A
+1. **The order** (`order`): one line each, `<k>. #<number> <title> <priority> <size> <model>`
+   (`model`, or `ap-config models.default ""` when the issue has none; nothing when both are empty). A
    group of small issues (a list in `helpers` with more than one number) is one helper: say
    so on its first line. An issue with a `mark` (stopped in the middle, an approved look back, a
    named issue that is in progress or waits): add the mark.

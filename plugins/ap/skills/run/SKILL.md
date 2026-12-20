@@ -84,6 +84,17 @@ run in the background), and only this prompt: `Your brief is the file <path>. Re
 first, then do what it says.` Never paste the brief itself into the prompt: a helper's brief is
 about 20 KB, and your context has to last the whole run.
 
+**The model** (`models` of `.claude/ap.json`). The project asks for each model by name, so pass it
+in the Agent tool's `model` field:
+- a helper: the `model:<name>` label in its issue's `ap-list` line (a group has one); a line with
+  none: `ap-config models.default ""`;
+- a reviewer: the same model as the helper whose pull request it reviews;
+- the planner and the retro: `ap-config models.default ""`.
+
+Empty: leave the field out (the agent runs on your own model). When the Agent tool has no `model`
+field, or refuses the name, start the agent without it and write one line on the run issue
+(`model:<name> not available here: #<N> ran on the session's model.`).
+
 `--slot` (a helper of a parallel run) adds `Your slot is <s>.`, and `--worktree` (a helper in
 another worktree of its slot, "A queue per slot", section 4b) adds `Your worktree is ap-<s>b.`.
 Give `--note` only when the owner gave a limit that changes how the issue is done.

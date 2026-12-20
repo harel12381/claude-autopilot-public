@@ -6,7 +6,8 @@
 #   - the values come from the settings and the command line: repo, owner, main branch, check,
 #     the run, the issues (with and without #), the pull request;
 #   - the project's own part comes after the plugin's brief, under its line;
-#   - with a board, the <BOARD> line names it; without one, the line is gone;
+#   - with a board, the <BOARD> line names it; without one, the line is gone; the same for the
+#     planner's <MODELS> line and models.guide (a file of the project);
 #   - a helper of a parallel run gets its slot and worktree lines, --older-than 90 on its cleanup,
 #     and the note last;
 #   - with --here (the owner is at the computer) a helper gets briefs/here.md, filled in, after the
@@ -80,6 +81,13 @@ grep -q '52' "$f" || fail "reviewer: the pull request is not filled in"
 run planner --run 11 --n "7 8 9"; rc=$?
 [ $rc = 0 ] && grep -q '#7 #8 #9' "$B/planner-11-7.md" || fail "planner: exit $rc, or the list is not in it ($(cat "$T/err"))"
 left "$B/planner-11-7.md"
+grep -q 'model:\*' "$B/planner-11-7.md" && fail "planner: a model line, with no models.guide set"
+echo "- Engines: model:fable." >"$M/.claude/ap/models.md"
+write_config "$M" "{ $CONFIG, \"models\": { \"default\": \"opus\", \"guide\": \".claude/ap/models.md\" } }"
+run planner --run 11 --n "7 8"; rc=$?
+[ $rc = 0 ] && grep -q 'no `model:\*` label: add the one `.claude/ap/models.md` says' "$B/planner-11-7.md" ||
+  fail "planner: exit $rc, or no model line with models.guide set ($(cat "$T/err"))"
+write_config "$M" "{ $CONFIG }"
 run retro --run 11; rc=$?
 [ $rc = 0 ] || fail "retro: exit $rc ($(cat "$T/err"))"
 left "$B/retro-11.md" '<M>'

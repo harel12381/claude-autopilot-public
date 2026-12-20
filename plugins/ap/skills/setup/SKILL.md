@@ -333,6 +333,7 @@ Then: "Try it: open an issue, then `/ap:run <number>`."
   "bug_reports": { "trusted": true },
   "hooks": { "notify": "...", "cleanup": "...", "slot_release": "...", "previews_clear": "...", "check_setup": "npm ci",
              "reports": "bash scripts/reports.sh" },
+  "models": { "default": "opus", "guide": ".claude/ap/models.md" },
   "briefs": { "helper": ".claude/ap/helper.md", "reviewer": ".claude/ap/reviewer.md", "manager": ".claude/ap/manager.md" }
 }
 ```
@@ -341,7 +342,9 @@ Then: "Try it: open an issue, then `/ap:run <number>`."
 `parts.phone_check` and `parts.bug_reports` turn on `/ap:qa` (with `qa.cases`), `/ap:phone-check`
 and `/ap:bug-reports` (with `hooks.reports`); `bug_reports.trusted` is `true` while every report is
 the owner's own. `chat_language` is a
-language code (`en`, `he`). Everything else may be missing: that part is off.
+language code (`en`, `he`). `models` picks the model of each agent of a run: an issue's
+`model:<name>` label, else `models.default`; the planner labels the issues by the file
+`models.guide` (`CONTRACT.md`). Everything else may be missing: that part is off.
 
 `check_parts` (for `check: "ap-check"`): each part has a `name` (letters, digits, `_ . -`),
 `inputs` (the files and folders, from the repository's root, whose change checks the part again;
