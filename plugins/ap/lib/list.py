@@ -43,7 +43,7 @@ def small_groups(items):
         small = item.get("size") == "size:S" and item.get("area")
         if small and last and len(last) < GROUP_MAX and all(
                 i.get("size") == "size:S" and i.get("area") == item["area"]
-            and i.get("model") == item.get("model") for i in last):
+                and i.get("model") == item.get("model") for i in last):
             last.append(item)
         else:
             helpers.append([item])
