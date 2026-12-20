@@ -10,8 +10,8 @@
 #   - a lock left by a killed run is taken over;
 #   - pull moves the branch forward (and -C <dir> works in that folder);
 #   - when origin cannot be asked, pushed fails and says so, not "the push failed";
-#   - new-branch makes the branch from the newest origin/<main>, deletes the files git does not
-#     know, keeps the ignored ones and the local .claude/ files, and refuses a tree that is not clean.
+#   - new-branch makes the branch from the newest origin/<main>, deletes nothing (it names the
+#     files git does not know after the switch), and refuses a tree that is not clean.
 set -uo pipefail
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -116,15 +116,17 @@ if (cd "$T/wt1" && ap-git-sync pushed) >"$T/p1" 2>&1; then fail "pushed says yes
 mv "$T/gone.git" "$T/origin.git"
 grep -q "could not ask origin" "$T/p1" || fail "pushed hid that origin could not be asked: $(cat "$T/p1")"
 
-# 8. new-branch: fetch, a new branch from origin/<main>, and git clean -fd without -x. The old
-# branch ignores out/, so after the switch out/ is a folder git does not know: it goes. build/ is
-# ignored on every branch (the repository's exclude file): it stays, as a build cache does.
+# 8. new-branch: fetch, a new branch from origin/<main>, and nothing deleted (in the main
+# checkout a file git does not know may be someone else's). The old branch ignores out/, so after
+# the switch out/old is a file git does not know: it stays, and new-branch names it. empty/ (a
+# folder git status cannot see), build/ (ignored on every branch, as a build cache is) and the
+# local .claude/ files stay too.
 advance newbranch
 W=$T/wt2
 echo "build/" >>"$(g -C "$W" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
 g -C "$W" switch -q -c chore/3-old origin/develop
 echo "out/" >"$W/.gitignore" && g -C "$W" add .gitignore && g -C "$W" commit -q -m "old branch"
-mkdir -p "$W/out" "$W/build" "$W/.claude"
+mkdir -p "$W/out" "$W/build" "$W/.claude" "$W/empty/sub"
 echo o >"$W/out/old" && echo c >"$W/build/cache" && echo m >"$W/.claude/local" && echo s >"$W/stray.txt"
 if (cd "$W" && ap-git-sync new-branch fix/4-new) >"$T/n1" 2>&1; then fail "new-branch went on in a tree with a file not committed"; fi
 grep -q "not clean" "$T/n1" || fail "a refused new-branch does not say why: $(cat "$T/n1")"
@@ -134,10 +136,13 @@ rm "$W/stray.txt"
 (cd "$W" && ap-git-sync new-branch fix/4-new) >"$T/n1" 2>&1 || fail "new-branch failed: $(cat "$T/n1")"
 [ "$(g -C "$W" branch --show-current)" = fix/4-new ] || fail "new-branch is not on the new branch"
 [ "$(g -C "$W" rev-parse HEAD)" = "$(g -C "$T/up" rev-parse HEAD)" ] || fail "new-branch did not start from the newest origin/develop"
-[ ! -e "$W/out" ] || fail "new-branch kept a folder git does not know (out/)"
+[ "$(cat "$W/out/old" 2>/dev/null)" = o ] || fail "new-branch deleted out/old, a file git does not know"
+grep -q '^?? out/' "$T/n1" || fail "new-branch does not name out/, left after the switch: $(cat "$T/n1")"
+[ -d "$W/empty/sub" ] || fail "new-branch deleted an empty folder (empty/)"
 [ -f "$W/build/cache" ] || fail "new-branch deleted an ignored file (a build cache)"
 [ -f "$W/.claude/local" ] || fail "new-branch deleted a local .claude/ file"
 if (cd "$W" && ap-git-sync new-branch) >/dev/null 2>&1; then fail "new-branch with no branch name passed"; fi
+rm -r "$W/out"
 if (cd "$W" && ap-git-sync new-branch fix/4-new) >/dev/null 2>&1; then fail "new-branch made a branch that is already there"; fi
 
 ap-git-sync nothing 2>"$T/p1" && fail "an unknown command passed"
