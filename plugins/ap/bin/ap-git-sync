@@ -24,10 +24,11 @@
 #   - push never sends the project's main branch (main_branch in .claude/ap.json), main or master:
 #     work reaches them only through a pull request.
 #   - new-branch is how a helper starts its work in a worktree that an earlier helper used: it
-#     refuses when a file is not committed (the earlier helper's work), then fetches, runs
-#     `git switch -c <b> origin/<main>`, and `git clean -fd` without -x: the files the old branch
-#     left that git does not know go, the ignored build caches stay. The local files under .claude/
-#     are left out of both the check and the clean.
+#     refuses when a file is not committed (the earlier helper's work), then fetches and runs
+#     `git switch -c <b> origin/<main>`. It deletes nothing: in the main checkout a file git does
+#     not know can be the owner's or another session's. Files the old branch ignored and the new
+#     one does not are files git does not know after the switch: they stay, and it lists them.
+#     The local files under .claude/ are left out of the check.
 set -uo pipefail
 LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
 # shellcheck source=plugins/ap/lib/require.sh
@@ -113,6 +114,7 @@ case $cmd in
   new-branch)
     [ $# = 1 ] && [ -n "$1" ] || usage
     main=$(ap_config main_branch) || { echo "ap-git-sync: .claude/ap.json has no main_branch" >&2; exit 1; }
+    cd "$ROOT" || exit 1
     left=$(git status --porcelain -- . ':!.claude') || exit 1
     if [ -n "$left" ]; then
       echo "ap-git-sync: the tree is not clean, so no new branch (commit and push it first):" >&2
@@ -121,7 +123,12 @@ case $cmd in
     fi
     { lock new-branch && git fetch origin; } || exit 1
     dirlock_free "$LOCK"
-    git switch -c "$1" "origin/$main" && git clean -fd -- . ':!.claude' ;;
+    git switch -c "$1" "origin/$main" || exit 1
+    left=$(git status --porcelain -- . ':!.claude') || exit 1
+    if [ -n "$left" ]; then
+      echo "ap-git-sync: on $1 now; files git does not know were left where they are (nothing is deleted):" >&2
+      head -5 <<<"$left" >&2
+    fi ;;
   pushed)
     [ $# = 0 ] || usage
     b=$(branch) || exit 1

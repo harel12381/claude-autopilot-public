@@ -180,9 +180,9 @@ differ.
     `git status --short` prints nothing, and `ap-git-sync pushed` passes.
     If not, do not touch it: report `failed` with what is in it. Then
     `ap-git-sync new-branch <type>/<first>-<slug>`. It fetches, makes the branch from
-    `origin/<MAIN>`, and runs `git clean -fd` without `-x`: it deletes the files of the last
-    branch that git does not know, and keeps the ignored build caches. Never run `git clean`
-    yourself.
+    `origin/<MAIN>`, and deletes nothing. When files git does not know are left after the
+    switch (the last branch ignored them), it lists them: leave them out of your commits. Never
+    run `git clean` yourself.
   - **Your branch is already on `origin`** (an earlier helper was cut off): `git switch <that
     branch>` (or `git worktree add .claude/worktrees/ap-<s> <that branch>`) instead of a new one.
 
