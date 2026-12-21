@@ -17,6 +17,7 @@
 #     issue open in a worktree (issue-<s>) until free, a new hold or the end;
 #   - cleanup: --older-than 90 while another run goes on, a caller's --older-than goes through
 #     once, and the hook's exit code (3: the disk is low) comes back, also from end;
+#   - preflight: its hook runs in the main checkout, and its lines and exit code come back;
 #   - with no hooks set, every step still works and says there is nothing to do;
 #   - the stop-in commands work through ap-run (tests/run-stop-test.sh tests them), and end
 #     clears the stop-in time.
@@ -195,6 +196,8 @@ g -C "$M" worktree add -q "$W/ap-7" -b b7 || fail "could not add ap-7"
 run start && N=$(<"$T/out") && run hold "$N" 7 && : >"$T/calls"
 run cleanup "$N" || fail "cleanup with no hook failed: $(cat "$T/err")"
 grep -q "no hooks.cleanup" "$T/out" || fail "cleanup with no hook does not say so: $(cat "$T/out")"
+run preflight "$N" || fail "preflight with no hook failed: $(cat "$T/err")"
+grep -q "no hooks.preflight" "$T/out" || fail "preflight with no hook does not say so: $(cat "$T/out")"
 run end "$N" || fail "end with no hooks failed: $(cat "$T/err")"
 grep -q "no hooks.slot_release" "$T/out" || fail "end with no previews hook (other runs go on) does not say so: $(cat "$T/out")"
 [ -d "$W/ap-7" ] && fail "end with no hooks did not remove ap-7"
@@ -205,6 +208,15 @@ write_config "$M" "$HOOKS"
 run start && N=$(<"$T/out")
 echo 3 >"$T/rc"; run end "$N"; rc=$?; rm "$T/rc"
 [ $rc = 3 ] || fail "end did not give the cleanup's exit code 3: $rc"
+
+# preflight runs its hook in the main checkout, from any folder of it, and gives back its lines and exit code.
+write_config "$M" '{ "repo": "o/n", "owner": "O", "main_branch": "develop", "hooks": { "preflight": "echo in $(basename \"$PWD\"): no gh; exit 1" } }'
+run start && N=$(<"$T/out")
+mkdir -p "$M/sub" && (cd "$M/sub" && ap-run preflight "$N" >"$T/out" 2>"$T/err"); rc=$?
+[ $rc = 1 ] && [ "$(<"$T/out")" = "in main: no gh" ] || fail "preflight: exit $rc, '$(<"$T/out")' $(cat "$T/err")"
+run preflight no-such-run; [ -s "$T/out" ] && fail "preflight ran for a run that was never started"
+run end "$N"
+write_config "$M" "$HOOKS"
 
 # The stop-in commands, through ap-run as the manager runs them; end clears the time.
 run start && S=$(<"$T/out")

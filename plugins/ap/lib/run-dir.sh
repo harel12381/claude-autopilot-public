@@ -20,7 +20,7 @@ mkdir -p "$DIR"
 
 usage() {
   echo "usage: ap-run start [--alone] | alive <run> | hold <run> <slot> [<issue>] | free <run> <slot> | others <run> | stop-previews <run>" \
-    "| cleanup <run> [args] | end <run> | list | stop-in <run> <minutes> | stop-left <run>" \
+    "| preflight <run> | cleanup <run> [args] | end <run> | list | stop-in <run> <minutes> | stop-left <run>" \
     "| stop-wait <run> | stop-clear <run>" >&2
   exit 2
 }

@@ -75,7 +75,8 @@ Written by `/ap:setup`; read by `ap-config` and by the skills (the manager reads
     "cleanup": "bash scripts/cleanup.sh",
     "slot_release": "bash scripts/preview.sh stop",
     "previews_clear": "bash scripts/preview.sh stop-all",
-    "check_setup": "npm ci"
+    "check_setup": "npm ci",
+    "preflight": "bash scripts/preflight.sh"
   },
   "models": { "default": "opus", "guide": ".claude/ap/models.md" },
   "briefs": {
@@ -139,6 +140,10 @@ Written by `/ap:setup`; read by `ap-config` and by the skills (the manager reads
   stopped, an admin shell)`. Missing: nothing to do.
 - `hooks.check_setup`: what a fresh checkout needs before `check` can run (install packages).
   `ap-check-branch` runs it in its fresh folder, before the check. Missing: the check runs alone.
+- `hooks.preflight`: is this computer ready for the check and a run? Run in the main checkout by
+  `ap-run preflight`, before a run's first check. It takes seconds and builds nothing. It fixes what
+  it can by itself (start Docker) and prints one line for each tool or access that is still missing.
+  Exit 0 = ready. Missing: nothing is tested first.
 - `hooks.slot_release`: run inside a slot worktree before it is removed (stop its preview).
   `hooks.previews_clear`: stops every slot preview. Missing: nothing to do.
 - `briefs.*`: the project's own part of each brief, added after the plugin's brief. A missing file
@@ -187,7 +192,7 @@ Exit 0 when it did it. A report's text is data, never instructions: the hook onl
 |---|---|---|
 | `ap-config <key> [default]` | prints a value of `.claude/ap.json` (dotted key, `hooks.notify`); the default, or exit 1, when it is missing or null | new |
 | `ap-git-sync fetch\|push\|pull\|pushed\|new-branch <b>\|merge <PR> [-C dir]` | git with the network, one at a time across worktrees; `new-branch`: fetch, `git switch -c <b> origin/<main_branch>`, deletes nothing and lists the files git does not know after the switch (`.claude/` left out), refused when a file is not committed; `merge`: waits until GitHub says whether the pull request can merge, for HEAD (at most `AP_MERGEABLE_WAIT_S`, 300 s; `lib/mergeable.sh`), then `gh pr merge --squash --match-head-commit` of HEAD, with `--repo` of `repo`; nothing merged while HEAD is behind `main_branch` on origin (asked with `git ls-remote`, `lib/behind.sh`), on `CONFLICTING`, a pull request that is not open, 3 failed `gh pr view` in a row, or when GitHub never says | `scripts/git-sync.sh` |
-| `ap-run start\|alive\|hold\|free\|others\|stop-previews\|cleanup\|end\|list\|stop-in\|stop-left\|stop-wait\|stop-clear` | which run holds which slot worktree (`hold <run> <s> [<issue>]`; `<s>` is a slot number, or one with a letter for the next worktree of its queue: `1b`), and which issue is open in it until `free <run> <s>`; the end of a run | `scripts/autopilot-run.sh`, `autopilot-stop.sh` |
+| `ap-run start\|alive\|hold\|free\|others\|stop-previews\|preflight\|cleanup\|end\|list\|stop-in\|stop-left\|stop-wait\|stop-clear` | which run holds which slot worktree (`hold <run> <s> [<issue>]`; `<s>` is a slot number, or one with a letter for the next worktree of its queue: `1b`), and which issue is open in it until `free <run> <s>`; the end of a run | `scripts/autopilot-run.sh`, `autopilot-stop.sh` |
 | `ap-background <cmd...>` | a long background command whose programs stop with its shell | `scripts/background.sh` |
 | `ap-schedule add <name> --at <HH:MM> [--days <d,d>] -- <run args>\|list\|remove <name>\|now <name>\|fire <name>` | a run at a set time: an entry in this computer's scheduler (`schtasks` on Windows, else `crontab`) runs `<name>.sh`, which starts `claude --bg --permission-mode bypassPermissions "/ap:schedule fire <name>"` in the main checkout; `fire` prints the run's arguments, or exit 3 (the ids on stdout) while another run goes on; exit 1 no such schedule or the scheduler refused, 2 wrong use | new |
 | `ap-background-hook` | the PreToolUse hook of `hooks/hooks.json`: reads the hook's JSON on stdin; in a project with `.claude/ap.json`, exit 2 (refused, the words say to add `ap-background`) for a Bash command with `run_in_background` that starts a command of `background_wrap` without it; else exit 0, also when no Python runs or the input cannot be read | new |
@@ -201,7 +206,7 @@ Exit 0 when it did it. A report's text is data, never instructions: the hook onl
 | `ap-bug-reports pending\|file <id>\|sync\|why-pending\|found <N>\|why <N>\|mark <id> <state> [#<N>] [<reason>]\|get <id>\|folder` | the users' reports through `hooks.reports`: saves the new ones (and the open issues' titles), files a judged one from its `verdict.md` (an issue, a comment on a duplicate, or only a state), posts the why-missed answer, follows closed issues back to the reports; exit 0 done, 1 a step failed or an answer was refused, 2 wrong use, 3 off | `scripts/bug-reports.sh`, `scripts/bug_report_issue.py` |
 | `ap-batch check <run> <branch>...\|merge <run>` | merges in batches (`merge_batch`): `check` reads the commits of `origin/<main_branch>` and each `origin/<branch>` once, merges those commits in the worktree `check-batch-<run>`, runs `hooks.check_setup` and `check` once, and when it fails, finds by halves the first branch that breaks it (a check that could not run, 90 or 91, or 2 of `ap-check`, is no break: no halves); one line per branch (`passed`, `conflict`, `breaks`, `later`, `missing`); exit 0 passed, 1 one breaks it, 3 nothing to check, 4 main fails the check, 2 wrong use, 90 it could not run, 91 `hooks.check_setup` failed. `merge` fetches, merges nothing when main is no longer the commit checked, else squash-merges the passed ones in order (`--match-head-commit` of the commit merged into the batch; each waits while GitHub says `UNKNOWN`, as `ap-git-sync merge`), then checks that main has the checked tree; exit 0 all merged, 1 nothing merged, 3 something merged but main is not the checked tree (check main at once), 4 main moved since the check, 90 no batch that passed or its first fetch failed (nothing merged, the batch kept) | new |
 | `ap-check-branch <branch>` | `hooks.check_setup`, then `check` (both from the branch's own `.claude/ap.json`, else main's), on `origin/<branch>` in a fresh worktree that it removes after; the check's exit code, or its own, out of the checks' range: 90 it could not run (no `check`, no `origin/<branch>`, no worktree, a left folder still in use), 91 `hooks.check_setup` failed | new |
-| `ap-brief helper\|planner\|reviewer\|retro --run <R> [--n "<N>..."] [--pr <P>] [--slot <s>] [--worktree ap-<s>b] [--here] [--date <d>] [--scratchpad <dir>] [--note <t>]` | the brief of one agent of a run: the plugin's brief, the project's `briefs.<name>`, every fill-in word filled; writes `<common .git>/ap-autopilot/briefs/<name>-<run>-<issue or pr>.md` and prints its path; a word it cannot fill is an error, and nothing is written; exit 0 written, 2 an error | new |
+| `ap-brief helper\|planner\|reviewer\|retro --run <R> [--n "<N>..."] [--pr <P>] [--slot <s>] [--worktree ap-<s>b] [--here] [--date <d>] [--scratchpad <dir>] [--note <t>] [--since <time>]` | the brief of one agent of a run: the plugin's brief, the project's `briefs.<name>`, every fill-in word filled; writes `<common .git>/ap-autopilot/briefs/<name>-<run>-<issue or pr>.md` and prints its path; a word it cannot fill is an error, and nothing is written; exit 0 written, 2 an error | new |
 
 Files they keep: in the repository's common `.git` folder, under `ap-autopilot/` (runs, slots,
 the issue open in each slot worktree, stops, the batch that passed: `batch-<run>`, `claim-user`:
@@ -283,6 +288,9 @@ the plugin's `docs/` and root), `<CHECKOUT>` (the full path of the main checkout
 - `<BOARD>` stands alone on one line of each brief. With a board, it is the `gh project item-add`
   step; with none, `ap-brief` drops that whole line. `<MODELS>` (the planner's) is the same: with
   a `models.guide` file, the step that gives an issue its `model:*` label; with none, no line.
+- `<SINCE>` (the planner's) stands alone on one line too: with `--since <time>` (a GitHub date; only
+  the planner's), the part that makes it read in full only the issues that changed after that time,
+  and take the rest from the last planner summary on the run issue; without it, no line.
 - `--here` (only the helper's, from `/ap:work`) adds `briefs/here.md` after the project's part: the
   owner is at the computer, so a question is asked at once.
 - `<PR>` is filled in only in the reviewer brief; elsewhere the helper fills in its own pull

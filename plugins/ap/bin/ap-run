@@ -15,6 +15,7 @@
 #   ap-run free <RUN> <s>            # the issue in ap-<s> has ended (merged, waiting, failed, ...)
 #   ap-run others <RUN>              # the other runs that still go on, one per line
 #   ap-run stop-previews <RUN>       # every slot preview, or only this run's while another goes on
+#   ap-run preflight <RUN>           # hooks.preflight: is this computer ready for the check and a run?
 #   ap-run cleanup <RUN> [--older-than M] [--min-free-gb N]  # hooks.cleanup with these; it adds
 #                                    # --older-than 90 while another run goes on and none was given
 #   ap-run end <RUN>                 # the end of the run: frees what it holds, and cleans up
@@ -22,6 +23,8 @@
 #   ap-run stop-in|stop-left|stop-wait|stop-clear <RUN> ...  # the stop-in time (lib/run-stop.sh)
 #
 # The project's hooks, from .claude/ap.json (each one missing: that step does nothing, and says so):
+#   hooks.preflight       a quick test of this computer (run in the main checkout): one line for each
+#                         missing tool or access; exit 0: ready. `preflight` gives back its exit code;
 #   hooks.previews_clear  stops every slot preview (run in the main checkout);
 #   hooks.slot_release    stops the preview of one slot (run inside that slot worktree);
 #   hooks.cleanup         stops leftover test runs and deletes their temp files (run in the main
@@ -203,6 +206,12 @@ case "${1:-}" in
   stop-previews)
     [ $# = 2 ] || usage
     stop_previews "$2" "$(others_words "$2")" ;;
+  preflight)
+    [ $# = 2 ] || usage
+    alive "$2"
+    cmd=$(hook_cmd preflight) || exit
+    [ -n "$cmd" ] || { echo "no hooks.preflight in .claude/ap.json: this computer is not tested first"; exit 0; }
+    hook_run "$cmd" "$MAIN" ;;
   cleanup)
     [ $# -ge 2 ] || usage
     alive "$2"

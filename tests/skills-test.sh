@@ -23,7 +23,7 @@
 #     its planner; bug-reports starts its judges side by side, at most 5, only as the read-only
 #     ap:reader agent, whose tools are Read, Grep and Glob and nothing more;
 #   - the .claude/ap.json examples of CONTRACT.md and setup have the same top-level keys, and run's
-#     settings table names merge_batch and queue_per_slot;
+#     settings table names merge_batch, queue_per_slot and hooks.preflight;
 #   - every `ap-run <command>` and `ap-batch <command>` that run and the briefs name is a command
 #     of that script (its usage line);
 #   - each helper holds one issue: no brief, run or CONTRACT.md tells a helper to take a second
@@ -143,7 +143,7 @@ contract_keys=$(example_keys "$ROOT/CONTRACT.md" "The project's settings")
 setup_keys=$(example_keys "$SKILLS/setup/SKILL.md" "The project's settings")
 [ "$contract_keys" = "$setup_keys" ] ||
   fail "the keys of the ap.json examples in CONTRACT.md and setup differ: $(diff <(echo "$contract_keys") <(echo "$setup_keys") | grep -E '^[<>]' | tr '\n' ' ')"
-for k in merge_batch queue_per_slot; do
+for k in merge_batch queue_per_slot hooks.preflight; do
   sed -n '/^## 0\./,/^## /p' "$SKILLS/run/SKILL.md" | grep -q "^| \`$k\` |" || fail "run's settings table does not name $k"
 done
 

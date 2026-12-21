@@ -4,6 +4,8 @@ question: decide alone. You only read issues and write on GitHub. Never change a
 repository, commit, push, switch a branch, run a build or a test, or start an agent. The
 repository is at `<CHECKOUT>`: run your commands there.
 
+<SINCE>
+
 **Read**
 - The `CLAUDE.md` of the repository, when there is one, then `<DOCS>/issue_writing.md` (how
   every title, body and comment is written).

@@ -126,7 +126,13 @@ the helpers out of each other's way:
   or asks the owner when the goal itself is unclear; and writes `Needs #M first.` where one issue
   builds on another. It changes only issues of the run's list, leaves alone every issue that waits
   on the owner or that a helper or a pull request is on, and never makes a product choice. A
-  planner that fails costs nothing: the run goes on with the list as it was.
+  planner that fails costs nothing: the run goes on with the list as it was. A run that goes on
+  after it was cut off has a summary already: its planner gets the time of it (`--since`) and
+  reads only the issues that changed.
+- **The computer is tested before the first check** (`hooks.preflight`, through `ap-run
+  preflight`). A long check finds missing tools one at a time; this names them all in seconds.
+- **What only the owner can do gets its own issue** (`status:waiting-for-owner`), never only a line
+  on the run issue: that one is `tracking`, and `/ap:waiting` does not list it.
 - **The helper decides whether it can do the issue alone**, not the manager. The manager would
   have to read every issue body to know, and its context is the thing to protect.
 - **Helpers push after every commit.** A usage limit can cut a run off in the middle of an issue.

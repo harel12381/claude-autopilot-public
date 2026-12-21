@@ -6,7 +6,7 @@
 # on stdout), 12 an error (said on stdout).
 #
 #   python -I -c "<this file>" <name> <plugin> <checkout> <common> <out> [--n "47 81"] [--run R]
-#     [--pr P] [--slot S] [--worktree W] [--date D] [--scratchpad F] [--here] [--note T]
+#     [--pr P] [--slot S] [--worktree W] [--date D] [--scratchpad F] [--here] [--note T] [--since D]
 
 import datetime
 import json
@@ -18,7 +18,8 @@ import sys
 NAMES = ("helper", "planner", "reviewer", "retro")
 # The words an agent fills in itself, in its own brief: each stays as it is.
 OWN = {"helper": {"PR"}, "retro": {"M"}}
-FLAGS = ("--n", "--run", "--pr", "--slot", "--worktree", "--date", "--scratchpad", "--note")
+FLAGS = ("--n", "--run", "--pr", "--slot", "--worktree", "--date", "--scratchpad", "--note",
+         "--since")
 SWITCHES = ("--here",)
 PROJECT_LINE = ("**This project's own rules** (they add to the rules above; where they say more, "
                 "follow them):")
@@ -36,7 +37,7 @@ def read(path):
 def parse(argv):
     if len(argv) < 5 or argv[0] not in NAMES:
         raise Bad("usage: ap-brief <%s> [--n \"47 81\"] [--run R] [--pr P] [--slot S] [--worktree W] "
-                  "[--date D] [--scratchpad F] [--here] [--note T]" % "|".join(NAMES))
+                  "[--date D] [--scratchpad F] [--here] [--note T] [--since D]" % "|".join(NAMES))
     name, plugin, checkout, common, out = argv[:5]
     opts, rest = {}, argv[5:]
     while rest:
@@ -60,6 +61,12 @@ def parse(argv):
         raise Bad("--worktree takes a queue worktree's name, such as ap-1b: %s" % opts["worktree"])
     if "here" in opts and name != "helper":
         raise Bad("--here is only for the helper brief")
+    if "since" in opts:
+        if name != "planner":
+            raise Bad("--since is only for the planner brief")
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2}))?",
+                            opts["since"]):
+            raise Bad("--since takes a GitHub date, 2026-11-02 or 2026-11-02T10:00:00Z: %s" % opts["since"])
     return name, plugin, checkout, common, out, opts
 
 
@@ -127,6 +134,26 @@ def models_line(conf, checkout):
             "your own. Not sure: leave it out." % guide)
 
 
+def since_part(since):
+    """The planner's part for a run that goes on and was planned before. <RUN> is filled in later."""
+    if since is None:
+        return None
+    return """**Only what changed since %(since)s.** This run was planned before: the last comment on run
+issue #<RUN> that starts with `**Planner**` is that planner's summary. Read it first.
+(This changes "Each issue of the list" under **Read**.)
+- Read in full only the issues of the list that were opened or changed after that time
+  (`gh issue list --state open --limit 300 --search "updated:>=%(since)s" --json number`), and any
+  issue of the list that is not in the list in the run issue's body: that planner did not see it.
+  Points 1 to 4 below are only for these. The body of another issue: only when a title looks like
+  the same job as one of these (point 2).
+- For the others, take the `needs` and `files` lines from that summary. Check each `needs` pair
+  again only by state (`gh issue view <m> --json state`). An issue that point 6 now asks a `files`
+  line for, and that has none there: work it out as point 6 says.
+- Your summary and your last message have these older lines too, not only the new ones: the next
+  planner and the manager read only yours. The summary says "unchanged since %(since)s" once, in
+  one line, with the numbers of these issues.""" % {"since": since}
+
+
 def make(name, conf, plugin, checkout, common, opts):
     text = read(os.path.join(plugin, "briefs", name + ".md")).rstrip("\n")
     files = project_files(conf, checkout)
@@ -134,7 +161,8 @@ def make(name, conf, plugin, checkout, common, opts):
         text += "\n\n" + PROJECT_LINE + "\n\n" + read(os.path.join(checkout, files[name])).strip("\n")
     if "here" in opts:
         text += "\n\n" + read(os.path.join(plugin, "briefs", "here.md")).strip("\n")
-    whole_lines = {"<BOARD>": board_line(conf), "<MODELS>": models_line(conf, checkout)}
+    whole_lines = {"<BOARD>": board_line(conf), "<MODELS>": models_line(conf, checkout),
+                   "<SINCE>": since_part(opts.get("since"))}
     lines = []
     for line in text.split("\n"):
         word = next((w for w in whole_lines if w in line), None)

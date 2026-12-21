@@ -8,6 +8,8 @@
 #   - the project's own part comes after the plugin's brief, under its line;
 #   - with a board, the <BOARD> line names it; without one, the line is gone; the same for the
 #     planner's <MODELS> line and models.guide (a file of the project);
+#   - a planner with --since gets the part that reads only what changed since then, with the time and
+#     the run in it; without it, it does not; a value that is no date, and any other brief, is an error;
 #   - a helper of a parallel run gets its slot and worktree lines, --older-than 90 on its cleanup,
 #     and the note last;
 #   - with --here (the owner is at the computer) a helper gets briefs/here.md, filled in, after the
@@ -88,6 +90,20 @@ run planner --run 11 --n "7 8"; rc=$?
 [ $rc = 0 ] && grep -q 'no `model:\*` label: add the one `.claude/ap/models.md` says' "$B/planner-11-7.md" ||
   fail "planner: exit $rc, or no model line with models.guide set ($(cat "$T/err"))"
 write_config "$M" "{ $CONFIG }"
+run planner --run 11 --n "7 8"; rc=$?
+[ $rc = 0 ] && ! grep -q 'Only what changed since' "$B/planner-11-7.md" || fail "planner with no --since: exit $rc, or it is told to skip issues"
+for since in 2026-12-20T10:15:00Z 2026-12-20T12:15:00+02:00 2026-12-20; do
+  run planner --run 11 --n "7 8" --since "$since"; rc=$?
+  [ $rc = 0 ] && grep -qF -- "--search \"updated:>=$since\"" "$B/planner-11-7.md" && grep -q 'issue #11 that starts' "$B/planner-11-7.md" ||
+    fail "planner --since $since: exit $rc, or the time or the run is not in it ($(cat "$T/err"))"
+  left "$B/planner-11-7.md"
+done
+for since in yesterday '2026-12-20"; date' 2026-12-20T10:15; do
+  run planner --run 11 --n 7 --since "$since"; rc=$?
+  [ $rc = 2 ] || fail "planner --since '$since': exit $rc, not 2"
+done
+run helper --run 11 --n 7 --since 2026-12-20; rc=$?
+[ $rc = 2 ] || fail "helper --since: exit $rc, not 2"
 run retro --run 11; rc=$?
 [ $rc = 0 ] || fail "retro: exit $rc ($(cat "$T/err"))"
 left "$B/retro-11.md" '<M>'
