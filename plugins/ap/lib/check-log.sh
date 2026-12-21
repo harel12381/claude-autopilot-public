@@ -156,7 +156,8 @@ check_log_stats() { # [since: a date or time, as in field 1]: the summary of the
         if (kr["merge"]) { m = ks["merge"] / kr["merge"]; from = "since then" }
         else if (am) { m = as / am; from = "in the whole log" }
         line = sprintf("  merges in batches: %d pull requests in %d batches, %d checks (%d to find which one broke a batch), %d s", prs, batches, bchecks, bisects, bs)
-        if (m) printf "%s; a merge-turn check for each (%d s on average, %s) takes %d s: saved about %d min\n", line, m, from, prs * m, (prs * m - bs) / 60
+        # A fast merge-turn check takes 0 s: whether one ran is told by from, not by the time.
+        if (from) printf "%s; a merge-turn check for each (%d s on average, %s) takes %d s: saved about %d min\n", line, m, from, prs * m, (prs * m - bs) / 60
         else printf "%s; no merge-turn check in the log to compare with\n", line
       }
       if (!queued) print "  the queues: no check ran while its slot had another issue open"

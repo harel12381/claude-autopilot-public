@@ -77,9 +77,10 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
 - **Push only in the foreground.** Never push in the background, never pipe it into `tail` or
   `-q` it, and never chain it after the check in one command (`<CHECK> && ap-git-sync push` in
   the background): a failed push must stop you. When the check passed, push as its own command.
-- **Merge only the commit you checked:** `gh pr merge <PR> --squash --match-head-commit
-  "$(git rev-parse HEAD)"`, after `ap-git-sync pushed`. GitHub then refuses the merge when the
-  pull request's last commit is not your HEAD (a push that did not arrive).
+- **Merge only the commit you checked:** `ap-git-sync merge <PR>`, after `ap-git-sync pushed`.
+  It waits while GitHub still works out whether the pull request can merge, then squash-merges
+  it only when its last commit is your HEAD (a push that did not arrive is refused). It merges
+  nothing on a conflict: merge `origin/<MAIN>` into your branch first.
 - **The check** is `<CHECK>`, the project's only gate before a merge. Run it in the background
   (`run_in_background: true`) when it takes long, alone in its own command. Never merge when it
   fails: fix the cause, commit, push, and run it again. When it is `ap-check`, a failing part
@@ -118,7 +119,7 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
     both sides meant), and run `<CHECK>` again, even when the merge brought nothing. When the
     merge made a commit ("Already up to date." means it did not): `ap-git-sync push` (in the
     foreground: it must pass). Then `ap-git-sync pushed`, the squash merge with
-    `--match-head-commit`, the closing comment, and close the issue.
+    `ap-git-sync merge <PR>`, the closing comment, and close the issue.
   - `REVIEW CHANGES`: read the reviewer's last comment on the PR. Fix each point, or answer on
     the PR why it is wrong. A fix is new code, and an unreviewed fix brings the next round's
     bugs: every new flag, branch, loop or wait in a fix gets its own test case, and before you

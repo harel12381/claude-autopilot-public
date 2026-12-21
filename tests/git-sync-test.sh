@@ -12,6 +12,9 @@
 #   - when origin cannot be asked, pushed fails and says so, not "the push failed";
 #   - new-branch makes the branch from the newest origin/<main>, deletes nothing (it names the
 #     files git does not know after the switch), and refuses a tree that is not clean.
+#   - merge waits while GitHub says UNKNOWN or gives the answer of the commit before, then merges
+#     the pull request at HEAD; it merges nothing on CONFLICTING, when GitHub never says, when the
+#     pull request is not open, or after 3 failed gh calls in a row (a fake gh).
 set -uo pipefail
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -144,6 +147,53 @@ grep -q '^?? out/' "$T/n1" || fail "new-branch does not name out/, left after th
 if (cd "$W" && ap-git-sync new-branch) >/dev/null 2>&1; then fail "new-branch with no branch name passed"; fi
 rm -r "$W/out"
 if (cd "$W" && ap-git-sync new-branch fix/4-new) >/dev/null 2>&1; then fail "new-branch made a branch that is already there"; fi
+
+# 9. Merge, against a fake gh: `pr view` gives the next line of $T/states (the last one stays),
+# "<state> <mergeable> <last commit>", with HEAD there for wt1's HEAD; a line FAIL is a gh that
+# fails. `pr merge` is written down in $T/merged.
+mkdir -p "$T/bin"
+cat >"$T/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "pr view")
+    line=$(head -1 "$FAKE_STATES"); [ "$(wc -l <"$FAKE_STATES")" -le 1 ] || sed -i.bak 1d "$FAKE_STATES"
+    [ "$line" != FAIL ] || { echo "fake gh: HTTP 502" >&2; exit 1; }
+    echo "${line/HEAD/$FAKE_HEAD}" ;;
+  "pr merge") echo "$*" >>"$FAKE_MERGED" ;;
+  *) echo "fake gh: no answer for $*" >&2; exit 1 ;;
+esac
+GH
+chmod +x "$T/bin/gh"
+export FAKE_STATES=$T/states FAKE_MERGED=$T/merged FAKE_HEAD
+FAKE_HEAD=$(g -C "$T/wt1" rev-parse HEAD)
+merge() { # answers...: merge 7 in wt1 while GitHub gives these answers in turn; sets $code, $out
+  printf '%s\n' "$@" >"$T/states"
+  rm -f "$T/merged"
+  code=0
+  out=$(cd "$T/wt1" && PATH="$T/bin:$PATH" AP_MERGEABLE_POLL_S=0 AP_MERGEABLE_WAIT_S=${WAIT:-30} ap-git-sync merge 7 2>&1) || code=$?
+}
+not_merged() { # why: merge failed, merged nothing, and its words have the why
+  [ "$code" != 0 ] && [ ! -e "$T/merged" ] && grep -qF "$1" <<<"$out"
+}
+# UNKNOWN, then MERGEABLE for the commit before (GitHub has not seen the push yet): it waits for
+# the answer of HEAD, then merges HEAD, in the repo of .claude/ap.json.
+merge "OPEN UNKNOWN HEAD" "OPEN MERGEABLE 0000old" "OPEN MERGEABLE HEAD"
+[ "$code" = 0 ] && [ "$(cat "$T/merged" 2>&1)" = "pr merge 7 --repo o/n --squash --match-head-commit $FAKE_HEAD" ] ||
+  fail "merge did not wait for GitHub's answer of HEAD, then merge HEAD: $out $(cat "$T/merged" 2>&1)"
+[ "$(cat "$T/states")" = "OPEN MERGEABLE HEAD" ] || fail "merge did not ask again while GitHub had no answer for HEAD"
+merge "OPEN UNKNOWN HEAD" "OPEN CONFLICTING HEAD"
+not_merged "#7 has a conflict" || fail "merge of a pull request with a conflict did not stop and say so: $out"
+WAIT=0 merge "OPEN UNKNOWN HEAD"
+not_merged "still does not say whether #7 can merge (UNKNOWN)" ||
+  fail "merge did not stop when GitHub never said whether it can merge: $out"
+merge "MERGED UNKNOWN HEAD"
+not_merged "#7 is MERGED, not open" || fail "merge of a merged pull request did not stop at once and say so: $out"
+merge FAIL "OPEN MERGEABLE HEAD"
+[ "$code" = 0 ] && [ -s "$T/merged" ] || fail "one failed gh pr view stopped the merge: $out"
+merge FAIL
+not_merged "gh pr view #7 failed 3 times in a row" && [ "$(grep -c "HTTP 502" <<<"$out")" = 3 ] ||
+  fail "merge did not stop after gh pr view failed 3 times: $out"
+if (cd "$T/wt1" && PATH="$T/bin:$PATH" ap-git-sync merge) >/dev/null 2>&1; then fail "merge with no pull request is no usage error"; fi
 
 ap-git-sync nothing 2>"$T/p1" && fail "an unknown command passed"
 grep -q "usage: ap-git-sync" "$T/p1" || fail "the usage does not name ap-git-sync: $(cat "$T/p1")"

@@ -17,7 +17,8 @@
 #     nothing is merged: exit 1); main then has the checked tree; the batch is used once; some
 #     merged and then one refused: exit 3 (main is not a checked tree); main moved since the
 #     check: nothing merged, exit 4; a failed first fetch: nothing merged, the batch kept, exit
-#     90; "Base branch was modified" is tried again.
+#     90; "Base branch was modified" is tried again; while GitHub says UNKNOWN, merge waits, and
+#     on CONFLICTING it merges nothing (exit 1).
 #
 #   bash tests/batch-test.sh
 set -uo pipefail
@@ -58,7 +59,9 @@ EOF
 CONFIG="\"repo\": \"o/n\", \"owner\": \"O\", \"main_branch\": \"develop\", \"check\": \"bash $T/check.sh\""
 write_config "$M" "{ $CONFIG, \"hooks\": { \"check_setup\": \"bash $T/setup.sh\" } }"
 
-# The fake gh: the pull requests are the lines "<number> <branch>" of $T/prs.
+# The fake gh: the pull requests are the lines "<number> <branch>" of $T/prs. `pr view` (whether
+# it can merge) says OPEN, the next line of $T/states (the last one stays; MERGEABLE when it is
+# empty), and the branch's last commit on origin.
 mkdir "$T/bin" && g clone -q "$O" "$T/gh-clone" 2>/dev/null || exit 1
 cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
@@ -68,6 +71,12 @@ case "\$1 \$2" in
   "pr list")
     b=\$(arg --head "\$*") n=\$(awk -v b="\$(arg --head "\$*")" '\$2 == b {print \$1}' "$T/prs")
     if [ -n "\$n" ]; then echo "\$n \$(git -C "$O" rev-parse "\$b")"; else echo "null null"; fi ;;
+  "pr view")
+    can=MERGEABLE
+    if [ -s "$T/states" ]; then
+      can=\$(head -1 "$T/states"); [ "\$(wc -l <"$T/states")" -le 1 ] || sed -i.bak 1d "$T/states"
+    fi
+    echo "OPEN \$can \$(git -C "$O" rev-parse "\$(awk -v n="\$3" '\$1 == n {print \$2}' "$T/prs")")" ;;
   "pr merge")
     b=\$(awk -v n="\$3" '\$1 == n {print \$2}' "$T/prs")
     if [ -f "$T/flaky" ]; then rm "$T/flaky"; echo "GraphQL: Base branch was modified. Review and try the merge again." >&2; exit 1; fi
@@ -80,7 +89,7 @@ case "\$1 \$2" in
 esac
 EOF
 chmod +x "$T/bin/gh"
-export PATH="$T/bin:$PATH" AP_BATCH_MERGE_WAIT_S=0
+export PATH="$T/bin:$PATH" AP_MERGEABLE_POLL_S=0 AP_MERGEABLE_WAIT_S=10
 n=0; for b in one two three four five edit clash bad; do echo "$((n += 1)) $b" >>"$T/prs"; done
 
 RUN=$(cd "$M" && ap-run start) || exit 1
@@ -187,10 +196,19 @@ grep -q "fetch failed: nothing merged" "$T/err" || fail "a failed fetch is not n
 grep -q "pr " "$T/gh-calls" && fail "a pull request was looked at or merged after a failed fetch: $(cat "$T/gh-calls")"
 [ -s "$record" ] || fail "a failed fetch dropped the batch"
 
-# GitHub says "Base branch was modified" once: tried again.
-touch "$T/flaky"
+# GitHub says the pull request has a conflict: nothing merged, exit 1.
+echo CONFLICTING >"$T/states" && : >"$T/gh-calls"; batch merge "$RUN"; rc=$?
+[ $rc = 1 ] && grep -q "#5 has a conflict with its base" "$T/err" || fail "a conflict: exit $rc, $(cat "$T/err")"
+grep -q "pr merge" "$T/gh-calls" && fail "a pull request with a conflict was merged: $(cat "$T/gh-calls")"
+rm "$T/states"
+batch check "$RUN" five || fail "five: $(cat "$T/out") $(cat "$T/err")"
+
+# GitHub says UNKNOWN twice (merge waits), then "Base branch was modified" once: tried again.
+printf '%s\n' UNKNOWN UNKNOWN MERGEABLE >"$T/states" && touch "$T/flaky"
 batch merge "$RUN"; rc=$?
-[ $rc = 0 ] && grep -q "merged #5 five" "$T/out" || fail "Base branch was modified was not tried again: exit $rc, $(cat "$T/out") $(cat "$T/err")"
+[ $rc = 0 ] && grep -q "merged #5 five" "$T/out" || fail "UNKNOWN, then Base branch was modified: exit $rc, $(cat "$T/out") $(cat "$T/err")"
+[ "$(cat "$T/states")" = MERGEABLE ] || fail "merge did not ask again while GitHub said UNKNOWN"
+rm "$T/states"
 g -C "$M" pull -q --ff-only origin develop || exit 1
 
 # A check that could not run is no break: no halves, no blame, exit 90. With ap-check (a fake one,

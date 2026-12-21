@@ -82,7 +82,7 @@ When every point is done or left out, or the owner says to stop (finish the poin
 4. **The merge.** A pull request into main, with the review's findings, and a `Closes #<N>` line for
    the new issue and for each solved one. Then, in the foreground:
    ```bash
-   ap-git-sync push && gh pr merge <PR> --squash --match-head-commit "$(git rev-parse HEAD)"
+   ap-git-sync push && ap-git-sync merge <PR>
    ```
    Then close each one by hand: `gh issue comment <N> --body-file <file> && gh issue close <N>`
    (GitHub may have closed it already: write the comment all the same).
