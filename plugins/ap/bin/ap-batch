@@ -38,11 +38,13 @@
 # merge: first `ap-git-sync fetch`; when origin/<main_branch> is no longer the commit the batch
 # was checked on, it merges nothing (check the batch again). Else, for each branch that passed, in
 # its order: its open pull request, only when its last commit is the one the batch merged, merged
-# with `gh pr merge --squash --match-head-commit`. A merge that GitHub refuses for a moment ("Base
-# branch was modified", while it works out the merge after the one before) is tried again, three
-# times at most. The first one that is not merged ends the merges. Then `ap-git-sync fetch` again:
-# whatever was merged, origin/<main_branch> must have the tree the batch checked. Its lines:
-# `merged #<PR> <branch>`, then a last line. The batch is used once: a second merge finds nothing.
+# with `gh pr merge --squash --match-head-commit`, once GitHub says it can merge: it waits while
+# GitHub says UNKNOWN, at most AP_MERGEABLE_WAIT_S seconds (lib/mergeable.sh). A merge that GitHub
+# refuses for a moment ("Base branch was modified", while it works out the merge after the one
+# before) is tried again, three times at most. The first one that is not merged ends the merges.
+# Then `ap-git-sync fetch` again: whatever was merged, origin/<main_branch> must have the tree the
+# batch checked. Its lines: `merged #<PR> <branch>`, then a last line. The batch is used once: a
+# second merge finds nothing.
 # AP_BATCH_MERGE_WAIT_S (10) is the wait between two tries.
 # Exit: 0 every one merged, and main is the checked tree; 1 nothing was merged (the first one was
 # refused: the batch goes back to be checked); 3 something was merged, but main is not the tree
@@ -63,6 +65,8 @@ source "$LIB/proc-tree.sh" || exit 90 # stop_folder_users
 source "$LIB/check-tree.sh" || exit 90 # check_tree_make, check_tree_remove, check_tree_run
 # shellcheck source=plugins/ap/lib/run-dir.sh
 source "$LIB/run-dir.sh" # MAIN, DIR
+# shellcheck source=plugins/ap/lib/mergeable.sh
+source "$LIB/mergeable.sh" || exit 90 # mergeable
 CANT=90 SETUP_FAILED=91
 MERGE_TRIES=3 MERGE_WAIT_S=${AP_BATCH_MERGE_WAIT_S:-10}
 
@@ -160,10 +164,11 @@ batch_check() { # branches...
   exit 1
 }
 
-merge_one() { # pull request, commit: the squash merge, tried again while GitHub works out the
-  # merge after the one before
+merge_one() { # pull request, commit: the squash merge once GitHub says it can merge, tried again
+  # while GitHub works out the merge after the one before
   local try out
   for ((try = 1; ; try++)); do
+    mergeable ap-batch "$1" --repo "$repo" || return 1
     out=$(gh pr merge "$1" --repo "$repo" --squash --match-head-commit "$2" 2>&1) && { [ -z "$out" ] || echo "$out"; return 0; }
     echo "$out" >&2
     [[ $out == *"Base branch was modified"* ]] && [ "$try" -lt "$MERGE_TRIES" ] || return 1
