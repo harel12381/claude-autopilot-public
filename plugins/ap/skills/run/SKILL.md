@@ -60,7 +60,9 @@ by its command line must not match its own.
 only on the run issue: the run issue is `tracking`, and `/ap:waiting` does not list it. Search for
 an open issue about it first (`gh issue list --state open --search "<a few key words>"`). None:
 open one, `type:chore`, `status:waiting-for-owner`, `P1` when it stops deploys, with a comment
-that starts with **Waiting for <owner>.** and the exact step. Then write one line on the run issue
+that starts with **Waiting for <owner>.** and the exact step. One is there: give it the same label
+and comment when it has none, and take `status:later` off when the step stops this run (else
+`/ap:waiting` does not show it). Then write one line on the run issue
 with its link. At each deploy point that it blocks, add the merged issues that wait for a deploy
 to that issue.
 
@@ -243,7 +245,9 @@ other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0
 - **Is the computer ready?** When `hooks.preflight` is set, run it first: `ap-run preflight <run
   id>` (it takes seconds). It prints one line per missing tool or access, and fixes what it can by
   itself (start Docker). Write its lines on the run issue. A missing tool that the check needs: as
-  "Something only the owner can do" (section 0). Then run the check on main.
+  "Something only the owner can do" (section 0). Then run the check on main. A check that fails only
+  for that tool is not a red main: open no `P0` bug for it. Nothing can merge without the check, so
+  start no helper, and stop the run (step 6, without its last deploy).
 - **Is main green?** Run the project's check (`check` in `.claude/ap.json`) on main.
 - **Main is red:** that comes before everything. Open a `type:bug`, `P0` issue with the failing
   part and the end of its log, and make it the first issue of the list. Search first
@@ -340,9 +344,9 @@ helper guessing. So every run, before the first helper (a run that goes on in an
    "<the issue numbers of the list from step 2, in its order>"`. When the run goes on in an open
    `[autopilot]` issue that already has a planner summary, give the planner its time, so it reads
    only what changed: `ap-brief planner ... --since <the time of the last summary>`. This prints
-   the time (nothing: no summary, so no `--since`):
+   the time that planner started (nothing: no summary of yours with a time, so no `--since`):
    ```bash
-   gh issue view <RUN> --json comments --jq '[.comments[] | select(.body | startswith("**Planner**"))] | last | .createdAt // empty'
+   gh issue view <RUN> --json comments --jq '[.comments[] | select(.viewerDidAuthor and (.body | startswith("**Planner**")))] | last | .body // "" | capture("Started: (?<t>[0-9T:-]+Z)\\. Read: ") | .t'
    ```
    Wait for its report; `STOP` and `STOPNOW` can come meanwhile: then stop it (`TaskStop`) and go to step 6.
    (`STOP IN` and `STOP AFTER` let it finish.)

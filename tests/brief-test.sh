@@ -94,7 +94,7 @@ run planner --run 11 --n "7 8"; rc=$?
 [ $rc = 0 ] && ! grep -q 'Only what changed since' "$B/planner-11-7.md" || fail "planner with no --since: exit $rc, or it is told to skip issues"
 for since in 2026-12-20T10:15:00Z 2026-12-20T12:15:00+02:00 2026-12-20; do
   run planner --run 11 --n "7 8" --since "$since"; rc=$?
-  [ $rc = 0 ] && grep -qF -- "--search \"updated:>=$since\"" "$B/planner-11-7.md" && grep -q 'issue #11 that starts' "$B/planner-11-7.md" ||
+  [ $rc = 0 ] && grep -qF -- "--search \"updated:>=$since\"" "$B/planner-11-7.md" && grep -q 'gh issue view 11 --json comments' "$B/planner-11-7.md" ||
     fail "planner --since $since: exit $rc, or the time or the run is not in it ($(cat "$T/err"))"
   left "$B/planner-11-7.md"
 done
@@ -102,6 +102,9 @@ for since in yesterday '2026-12-20"; date' 2026-12-20T10:15; do
   run planner --run 11 --n 7 --since "$since"; rc=$?
   [ $rc = 2 ] || fail "planner --since '$since': exit $rc, not 2"
 done
+# The time that run looks for in the last summary is written as the planner's brief says.
+grep -qF 'Started: <the time you noted>. Read:' "$B/planner-11-7.md" && grep -qF '"Started: (?<t>' "$ROOT/plugins/ap/skills/run/SKILL.md" ||
+  fail "the planner's summary and run's command for --since do not name the same line"
 run helper --run 11 --n 7 --since 2026-12-20; rc=$?
 [ $rc = 2 ] || fail "helper --since: exit $rc, not 2"
 run retro --run 11; rc=$?
