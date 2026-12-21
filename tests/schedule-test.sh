@@ -43,7 +43,7 @@ if [ "\$1" = -l ]; then cat "$T/crontab" 2>/dev/null; else cat >"$T/crontab"; fi
 EOF
 cat >"$T/bin/claude" <<EOF
 #!/usr/bin/env bash
-{ pwd; printf '%s\n' "\$@"; } >"$T/claude-args"
+{ pwd -P; printf '%s\n' "\$@"; } >"$T/claude-args"
 echo "session ab12 started"
 EOF
 cat >"$T/bin/powershell" <<EOF
@@ -88,7 +88,7 @@ grep -q "^/Create /F /TN $task /SC WEEKLY /D MON,FRI /ST 03:30 " "$T/schtasks-ca
 
 # The start script, run as the scheduler would.
 [ "$(code now nightly)" = 0 ] || fail "now: $(cat "$T/err")"
-want=$(printf '%s\n' "$(cd "$M" && pwd)" --bg --permission-mode bypassPermissions -n "ap: nightly" "/ap:schedule fire nightly")
+want=$(printf '%s\n' "$(cd "$M" && pwd -P)" --bg --permission-mode bypassPermissions -n "ap: nightly" "/ap:schedule fire nightly")
 [ "$(cat "$T/claude-args" 2>/dev/null)" = "$want" ] || fail "now: claude got: $(cat "$T/claude-args" 2>/dev/null)"
 grep -q "session ab12 started" "$S/nightly.log" || fail "now: the session's words are not in the log"
 

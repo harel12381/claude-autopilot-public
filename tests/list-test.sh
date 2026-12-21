@@ -109,7 +109,7 @@ takes all -- 12 13 20 2 5 8 1 7 22 6
 says all "#12 P2 Stopped bug area:app (stopped in the middle)"
 says all "#20 P2 [retro] Lessons from the run of one day area:tooling (approved look back)"
 says all "#6 P3 Big app bug area:app size:L"
-[ "$(wc -l <"$T/gh-calls")" = 4 ] || fail "all: not one gh call per list: $(cat "$T/gh-calls")"
+[ "$(wc -l <"$T/gh-calls")" -eq 4 ] || fail "all: not one gh call per list: $(cat "$T/gh-calls")"
 grep -q -- "--repo o/n" "$T/gh-calls" || fail "all: gh is not asked about the repo of ap.json: $(cat "$T/gh-calls")"
 takes leave --leave-out area:map -- 12 13 20 2 8 1 7 22 6
 

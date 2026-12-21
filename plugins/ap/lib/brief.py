@@ -6,7 +6,7 @@
 # on stdout), 12 an error (said on stdout).
 #
 #   python -I -c "<this file>" <name> <plugin> <checkout> <common> <out> [--n "47 81"] [--run R]
-#     [--pr P] [--slot S] [--worktree W] [--date D] [--scratchpad F] [--here] [--note T]
+#     [--pr P] [--slot S] [--worktree W] [--date D] [--scratchpad F] [--here] [--note T] [--since D]
 
 import datetime
 import json
@@ -18,7 +18,8 @@ import sys
 NAMES = ("helper", "planner", "reviewer", "retro")
 # The words an agent fills in itself, in its own brief: each stays as it is.
 OWN = {"helper": {"PR"}, "retro": {"M"}}
-FLAGS = ("--n", "--run", "--pr", "--slot", "--worktree", "--date", "--scratchpad", "--note")
+FLAGS = ("--n", "--run", "--pr", "--slot", "--worktree", "--date", "--scratchpad", "--note",
+         "--since")
 SWITCHES = ("--here",)
 PROJECT_LINE = ("**This project's own rules** (they add to the rules above; where they say more, "
                 "follow them):")
@@ -36,7 +37,7 @@ def read(path):
 def parse(argv):
     if len(argv) < 5 or argv[0] not in NAMES:
         raise Bad("usage: ap-brief <%s> [--n \"47 81\"] [--run R] [--pr P] [--slot S] [--worktree W] "
-                  "[--date D] [--scratchpad F] [--here] [--note T]" % "|".join(NAMES))
+                  "[--date D] [--scratchpad F] [--here] [--note T] [--since D]" % "|".join(NAMES))
     name, plugin, checkout, common, out = argv[:5]
     opts, rest = {}, argv[5:]
     while rest:
@@ -60,6 +61,12 @@ def parse(argv):
         raise Bad("--worktree takes a queue worktree's name, such as ap-1b: %s" % opts["worktree"])
     if "here" in opts and name != "helper":
         raise Bad("--here is only for the helper brief")
+    if "since" in opts:
+        if name != "planner":
+            raise Bad("--since is only for the planner brief")
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2}))?",
+                            opts["since"]):
+            raise Bad("--since takes a GitHub date, 2026-11-02 or 2026-11-02T10:00:00Z: %s" % opts["since"])
     return name, plugin, checkout, common, out, opts
 
 
@@ -104,6 +111,8 @@ def values(name, conf, plugin, checkout, common, opts, files):
     if opts["numbers"]:
         v["N"] = " ".join(opts["numbers"])
         v["LIST"] = " ".join("#" + x for x in opts["numbers"])
+    if "since" in opts:
+        v["TIME"] = opts["since"]
     if name == "reviewer" and "pr" in opts:
         v["PR"] = opts["pr"]
     return v
@@ -134,7 +143,8 @@ def make(name, conf, plugin, checkout, common, opts):
         text += "\n\n" + PROJECT_LINE + "\n\n" + read(os.path.join(checkout, files[name])).strip("\n")
     if "here" in opts:
         text += "\n\n" + read(os.path.join(plugin, "briefs", "here.md")).strip("\n")
-    whole_lines = {"<BOARD>": board_line(conf), "<MODELS>": models_line(conf, checkout)}
+    whole_lines = {"<BOARD>": board_line(conf), "<MODELS>": models_line(conf, checkout),
+                   "<SINCE>": read(os.path.join(plugin, "briefs", "since.md")).strip("\n") if "since" in opts else None}
     lines = []
     for line in text.split("\n"):
         word = next((w for w in whole_lines if w in line), None)

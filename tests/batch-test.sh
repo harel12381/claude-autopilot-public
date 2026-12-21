@@ -218,7 +218,7 @@ cant() { # code: a batch of three and four, with a check that exits with it
 }
 for c in 90 91; do
   cant $c
-  [ $rc = 90 ] && [ "$(wc -l <"$T/calls")" = 1 ] || fail "a check that could not run ($c): exit $rc, checks: $(checks)"
+  [ $rc = 90 ] && [ "$(wc -l <"$T/calls")" -eq 1 ] || fail "a check that could not run ($c): exit $rc, checks: $(checks)"
   grep -q "the check could not run (exit $c)" "$T/out" || fail "a check that could not run ($c) is not named: $(cat "$T/out")"
   grep -qE "^(breaks|passed) " "$T/out" && fail "a check that could not run ($c) blamed or passed a branch: $(cat "$T/out")"
 done
@@ -227,7 +227,7 @@ cant 2
 printf '#!/usr/bin/env bash\nbash %s/check.sh\n' "$T" >"$T/bin/ap-check" && chmod +x "$T/bin/ap-check"
 write_config "$M" "{ \"repo\": \"o/n\", \"owner\": \"O\", \"main_branch\": \"develop\", \"check\": \"ap-check\" }"
 cant 2
-[ $rc = 90 ] && [ "$(wc -l <"$T/calls")" = 1 ] || fail "ap-check's 2 is not 'could not run': exit $rc, checks: $(checks)"
+[ $rc = 90 ] && [ "$(wc -l <"$T/calls")" -eq 1 ] || fail "ap-check's 2 is not 'could not run': exit $rc, checks: $(checks)"
 rm "$T/bin/ap-check"
 write_config "$M" "{ $CONFIG, \"hooks\": { \"check_setup\": \"bash $T/setup.sh\" } }"
 unchanged "a check that could not run"

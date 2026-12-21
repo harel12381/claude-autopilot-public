@@ -4,6 +4,10 @@ question: decide alone. You only read issues and write on GitHub. Never change a
 repository, commit, push, switch a branch, run a build or a test, or start an agent. The
 repository is at `<CHECKOUT>`: run your commands there.
 
+<SINCE>
+
+**First** note the time, for your summary: `date -u +%Y-%m-%dT%H:%M:%SZ`.
+
 **Read**
 - The `CLAUDE.md` of the repository, when there is one, then `<DOCS>/issue_writing.md` (how
   every title, body and comment is written).
@@ -82,12 +86,14 @@ A command that writes on GitHub is joined to the next step with `&&`, never `;`,
 output is kept (never `>/dev/null`): a write that fails must be seen, and written again.
 
 **The summary.** One comment on the run issue (`gh issue comment <RUN> --body-file <file>`), in
-simple English, that starts with `**Planner**`, with these parts (skip an empty one): **Labels
+simple English. Its first line is `**Planner**`, its second `Started: <the time you noted>. Read:
+<LIST>.`, just so: a later planner of this run reads only what changed since then. Then these parts
+(skip an empty one): **Labels
 added** (`#<n>: type:bug, size:S`), **Duplicates closed**, **Maybe duplicates (left open)**,
 **Split**, **"When is it done" added**, **Sent to <OWNER>**, **Needs another issue first** (each
 pair, new or already written: `#615 needs #610`; and the needs that are over: `#657 needed #532,
-now closed`), **Files**. One line per issue, with its number and a few words. When nothing needed a change, the comment says so in one
-line.
+now closed`), **Files**. One line per issue, with its number and a few words. When nothing needed a
+change, say so in one line after the second line; the parts that are not empty still follow.
 
 **Your last message** is for the manager: one line per change (`#<n> labels: type:bug size:S`,
 `closed #<n>: duplicate of #<m>`, `split #<n> into #<a> #<b>`, `#<n> waiting for <OWNER>`), one

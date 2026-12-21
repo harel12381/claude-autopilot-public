@@ -63,6 +63,10 @@ Answers given in the arguments are taken as they are and not asked again: the ke
    tools: `npm ci`, `flutter pub get`), or none. The manager runs the check on each branch in a
    fresh folder (`ap-check-branch`), so this goes in `hooks.check_setup`, and one line in
    `.claude/ap/manager.md` says what it is for (step 5).
+   And a quick test of the computer, when the project has one or the owner wants one
+   (`hooks.preflight`), or none: a command that takes seconds, builds nothing, fixes what it can by
+   itself (start Docker), prints one line for each tool or access that is missing, and exits 0 only
+   when nothing is. A run starts with it, so a missing tool shows before the long check.
 4. Deploy: a command that puts the main branch live (or none), and the site's address. A run
    deploys through `ap-deploy`, which runs the check first, so the deploy command need not check.
    It must deploy HEAD of the main checkout, the commit that was checked (also in
@@ -332,7 +336,7 @@ Then: "Try it: open an issue, then `/ap:run <number>`."
   "qa": { "cases": ".claude/ap/qa", "langs": ["en", "he"], "themes": ["light", "dark"] },
   "bug_reports": { "trusted": true },
   "hooks": { "notify": "...", "cleanup": "...", "slot_release": "...", "previews_clear": "...", "check_setup": "npm ci",
-             "reports": "bash scripts/reports.sh" },
+             "preflight": "bash scripts/preflight.sh", "reports": "bash scripts/reports.sh" },
   "models": { "default": "opus", "guide": ".claude/ap/models.md" },
   "briefs": { "helper": ".claude/ap/helper.md", "reviewer": ".claude/ap/reviewer.md", "manager": ".claude/ap/manager.md" }
 }

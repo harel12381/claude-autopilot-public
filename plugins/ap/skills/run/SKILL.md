@@ -34,6 +34,7 @@ whole run:
 | `board` | Every new issue goes on it: `gh project item-add <board.number> --owner <board.owner> --url <url>`. Missing: no board step. A board command that fails (the token lacks the `project` scope, `gh auth refresh -s project`; the board is gone) is one line on the run issue, never a stop. |
 | `deploy`, `site`, `parts.deploy` | The deploys (section 4), always through `ap-deploy`, which runs the check first. No `deploy`, or `parts.deploy` is `false`: no deploys. |
 | `hooks.cleanup` | Used through `ap-run cleanup` and by the helpers. Missing: no cleanup and no disk check. |
+| `hooks.preflight` | Used through `ap-run preflight` (section 1): is this computer ready for the check and a run. Missing: the check on main finds what is missing. |
 | `hooks.notify` | Used through `ap-notify`. Missing: `ap-notify` only prints the message. |
 | `hooks.check_setup` | Used through `ap-check-branch` (section 4c): what a fresh checkout needs before the check. Missing: the check runs alone. |
 | `briefs.helper`, `briefs.reviewer`, `briefs.manager` | The project's own part of each brief. |
@@ -44,9 +45,9 @@ it now. It adds this project's steps and rules to the ones below (where it adds 
 after which step). It never makes a check weaker or a rule below looser.
 
 **A command the permission check refuses** (not a failure of the code: "permission denied",
-"not allowed"): never try another way around it. Write on the run issue the exact command and the
-permission rule that would allow it (`Bash(<command>:*)`), and tell the owner (`ap-notify --hold
-30`). A helper reports it as `needs-owner`.
+"not allowed"): never try another way around it. Write it as in "Something only the owner can do"
+(below), with the exact command and the permission rule that would allow it
+(`Bash(<command>:*)`), and tell the owner (`ap-notify --hold 30`). A helper reports it as `needs-owner`.
 
 **Writes and waits.** Every command of yours that writes to GitHub, git or a server (a comment,
 an issue, a label, the board, a push, a merge) is joined to the next step with `&&`, never `;`,
@@ -54,6 +55,16 @@ and its output is kept: never `>/dev/null`, never `| tail` without `set -o pipef
 that failed (GitHub can answer HTTP 499 or 502 once) is written again. Every wait loop has a limit
 (`timeout <seconds> bash -c 'until ...; do sleep 20; done'`), and a loop that looks for a process
 by its command line must not match its own.
+
+**Something only the owner can do** (a key, a login, a tool to install, space to free) never lives
+only on the run issue: the run issue is `tracking`, and `/ap:waiting` does not list it. Search for
+an open issue about it first (`gh issue list --state open --search "<a few key words>"`). None:
+open one, `type:chore`, `status:waiting-for-owner`, `P1` when it stops deploys, with a comment
+that starts with **Waiting for <owner>.** and the exact step. One is there: give it the same label
+and comment when it has none, and take `status:later` off when the step stops this run (else
+`/ap:waiting` does not show it). Then write one line on the run issue
+with its link. At each deploy point that it blocks, add the merged issues that wait for a deploy
+to that issue.
 
 In the texts below, "the owner" is the `owner` name, and "main" is the `main_branch`. A part that
 is off (no `deploy`, no `board`, no `hooks.notify`, no `hooks.cleanup`) is skipped: write one
@@ -67,7 +78,7 @@ Each agent of the run gets one brief and nothing else. Make it with `ap-brief`, 
 ```bash
 ap-brief helper   --run <RUN> --n "<N>" [--slot <s>] [--worktree ap-<s>b] [--note "<a limit>"]
 ap-brief reviewer --run <RUN> --n "<N>" --pr <PR>
-ap-brief planner  --run <RUN> --n "<the run's whole list, in its order>"
+ap-brief planner  --run <RUN> --n "<the run's whole list, in its order>" [--since <time>]
 ap-brief retro    --run <RUN>
 ```
 
@@ -217,21 +228,26 @@ other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0
   `can free:` (space a step of the owner's frees, such as a disk file that only shrinks in an
   admin shell), ask now, before the first helper, not when the disk runs out in the middle of the
   run. The owner is in this chat: ask them to do it (the line says what), wait for their answer,
-  and run the cleanup again. They are away: write the line on the run issue, send it to the
-  owner's phone (`ap-notify --hold 30`), and go on.
+  and run the cleanup again. They are away: write it as in "Something only the owner can
+  do" (section 0), send it to the owner's phone (`ap-notify --hold 30`), and go on.
 - **Exit 3 while no helper runs** (here, and wherever a step below sends you here): first free
   what the run still holds, then check again. Stop the slot previews (parked or not):
   `ap-run stop-previews <run id>` (all of them, or only this run's while another run goes on).
   Run the same cleanup command again. It passes: go on. If it was the `--min-free-gb 11` check
   for a slot with no worktree yet, a slot that already has its worktree needs only
   `--min-free-gb 5`: when that passes, start the helper there. Still exit 3: the disk is low. Do
-  not start a helper, and do not deploy. Write it on the run issue (**Waiting for <owner>.** the
-  free space, and what takes it, as the cleanup printed it; the merged issues that wait for a
-  deploy), and stop the run (step 6, without its last deploy: it still ends with the look back
+  not start a helper, and do not deploy. Write it as in "Something only the owner can do"
+  (section 0: the free space, and what takes it, as the cleanup printed it), and stop the run (step 6, without its last deploy: it still ends with the look back
   and the message to the owner's phone).
 - **Another exit that is not 0 or 3:** the cleanup did not run in full. Write its last line on
   the run issue, and run it again before the next helper.
 
+- **Is the computer ready?** When `hooks.preflight` is set, run it first: `ap-run preflight <run
+  id>` (it takes seconds). It prints one line per missing tool or access, and fixes what it can by
+  itself (start Docker). Write its lines on the run issue. A missing tool that the check needs: as
+  "Something only the owner can do" (section 0). Then run the check on main. When it fails
+  only for that tool, main is not red: open no `P0` bug. But nothing can merge without the check, so
+  start no helper, and stop the run (step 6, without its last deploy).
 - **Is main green?** Run the project's check (`check` in `.claude/ap.json`) on main.
 - **Main is red:** that comes before everything. Open a `type:bug`, `P0` issue with the failing
   part and the end of its log, and make it the first issue of the list. Search first
@@ -325,8 +341,14 @@ helper guessing. So every run, before the first helper (a run that goes on in an
 `[autopilot]` issue too), start **one planner agent** that cleans the list up:
 
 1. Start it with the `planner` brief ("The briefs" above): `ap-brief planner --run <RUN> --n
-   "<the issue numbers of the list from step 2, in its order>"`. Wait for
-   its report; `STOP` and `STOPNOW` can come meanwhile: then stop it (`TaskStop`) and go to step 6.
+   "<the issue numbers of the list from step 2, in its order>"`. When the run goes on in an open
+   `[autopilot]` issue that already has a planner summary, give the planner its time, so it reads
+   only what changed: `ap-brief planner ... --since <the time the last planner started>`. This
+   command prints it (nothing: no summary of yours with a time, so no `--since`):
+   ```bash
+   gh issue view <RUN> --json comments --jq '[.comments[] | select(.viewerDidAuthor and (.body | startswith("**Planner**")))] | last | .body // "" | capture("Started: (?<t>[0-9T:-]+Z)\\. Read: ") | .t'
+   ```
+   Wait for its report; `STOP` and `STOPNOW` can come meanwhile: then stop it (`TaskStop`) and go to step 6.
    (`STOP IN` and `STOP AFTER` let it finish.)
 2. Its report is a few lines: issues it gave a missing `type:*` or `size:*` label, closed as
    duplicates, split, gave a "When is it done", sent to the owner, `needs` lines (every pair,
@@ -596,7 +618,7 @@ second look from a **fresh reviewer agent** that did not see the work, before it
      for it. Still 90 or 91: as "main fails the same way" below.
    - Any other code: the check failed. First see whether the fresh folder is the cause. Run it
      once on main too: `ap-check-branch <main>`. Main fails the same way: it is the project's setup,
-     not the helper's code. Write one line on the run issue, tell the owner (`ap-notify --hold 30`:
+     not the helper's code. Write it as in "Something only the owner can do" (section 0), tell the owner (`ap-notify --hold 30`:
      "the check cannot run in a fresh checkout; `/ap:setup` sets `hooks.check_setup`"), and take the
      helper's own check: the pull request joins the merge queue. Do this test on main once per run,
      and keep its answer. From then on this run uses no batches (section 4d): every pull request
