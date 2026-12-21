@@ -11,7 +11,15 @@
 #                             # log and this computer's free memory and disk (lib/suggest.sh)
 #
 # Exit 0 only when every part asked for passed; 1 when one failed; 2 when it could not run (a
-# wrong argument, no check_parts, a broken .claude/ap.json, an input that is not there).
+# wrong argument, no check_parts, a broken .claude/ap.json, an input that is not there); 3 when
+# it refused a branch that is behind origin/<main> (below).
+#
+# A branch behind the main branch. The check of every part (no part named) on a branch other than
+# main_branch is the check before its merge, so it refuses to run when origin/<main> (as this
+# checkout last fetched it) has a commit the branch has not: the branch alone passing says
+# nothing of main with it. Merge origin/<main> in first. Named parts (a part checked again while
+# a failure is fixed), main itself and a detached HEAD (ap-check-branch, ap-batch: the trees they
+# check are made by them) are checked as they are.
 #
 # The parts are read from the checked tree's own .claude/ap.json (so a branch is checked with the
 # parts it has), or the main checkout's when it has none. Each part:
@@ -73,9 +81,11 @@ source "$LIB/suggest.sh" || exit 2 # free_mb, check_suggest
 source "$LIB/dirlock.sh" || exit 2
 # shellcheck source=plugins/ap/lib/proc-tree.sh
 source "$LIB/proc-tree.sh" || exit 2 # stop_tree, wait_shell_gone, pid_runs
+# shellcheck source=plugins/ap/lib/behind.sh
+source "$LIB/behind.sh" || exit 2 # has_main
 
 usage() {
-  echo "usage: ap-check [parts...] [--force] | --list | --stats [since] | --suggest   (exit 0 all passed, 1 one failed, 2 could not run)" >&2
+  echo "usage: ap-check [parts...] [--force] | --list | --stats [since] | --suggest   (exit 0 all passed, 1 one failed, 2 could not run, 3 the branch is behind origin/<main>)" >&2
   exit 2
 }
 if [ "${1:-}" = --stats ]; then
@@ -116,9 +126,16 @@ done
 for p in "${want[@]}"; do
   [[ " ${PART_NAMES[*]} " == *" $p "* ]] || { echo "ap-check: unknown part: $p (parts: ${PART_NAMES[*]})" >&2; exit 2; }
 done
-[ ${#want[@]} -gt 0 ] || want=("${PART_NAMES[@]}")
+ALL=0; [ ${#want[@]} -gt 0 ] || { ALL=1; want=("${PART_NAMES[@]}"); }
 rc=0; MAIN_BRANCH=$(ap_read "$FILE" main_branch) || rc=$?
 [ $rc = 0 ] || { [ $rc = 1 ] && MAIN_BRANCH=main; } || exit 2
+
+# The check of every part on a branch is the one before its merge: it refuses a branch that is
+# behind origin/<main> (lib/behind.sh). As this checkout knows origin/<main>: it does not fetch.
+if [ $LIST = 0 ] && [ $ALL = 1 ] && b=$(git symbolic-ref -q --short HEAD) && [ "$b" != "$MAIN_BRANCH" ] &&
+  tip=$(git rev-parse -q --verify "refs/remotes/origin/$MAIN_BRANCH^{commit}"); then
+  has_main ap-check "$MAIN_BRANCH" "$tip" || exit 3
+fi
 
 COMMON=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
 CACHE=$COMMON/ap-check-cache

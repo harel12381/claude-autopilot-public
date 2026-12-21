@@ -372,6 +372,13 @@ For each issue, in order:
      `blocked` but the issue has no `status:blocked`, or the checkout is not back on main: send
      the same helper back to finish (SendMessage), once.
    - Main went red: the next helper fixes main first (a `P0` bug issue), before any other issue.
+   - **Main after each merge** (`merged`, here and in sections 4b and 4d): two merges can race
+     (another session merged between a helper's check and its merge), so main can be a tree no
+     check saw. In the main checkout, on main: `ap-git-sync pull`, then the project's check
+     (`check`), through `ap-background` when it takes long, and wait for it before the next merge
+     turn, batch or deploy. With `ap-check` it is quick: every part whose code passed before (the
+     merge turn's check, on the same files) is skipped. Red: as "Main went red". Write a red one
+     on the run issue.
    - The cleanup stopped or deleted something: the helper left it. Say so in the run issue
      comment. It exits 3: do what step 1 says for "Exit 3 while no helper runs".
 4. Write one comment on the run issue: `#47 merged in #62: <one line>`, or
@@ -515,8 +522,9 @@ batches instead (section 4d); a conflict in a batch, and a `P0`, still take the 
 When no helper holds the merge turn, no batch is being merged, and no `P0` is open, send the first
 one in the queue (SendMessage): `MERGE TURN`. It merges the latest main into its branch, solves
 the conflicts, runs the check again, pushes when the merge made a commit, merges, and reports.
-Then `ap-git-sync pull` here, and give the turn to the next one. Only one helper merges at a
-time, so every branch is checked on top of everything merged before it.
+Then check main (section 4, step 3, "Main after each merge"), and give the turn to the next one.
+Only one helper merges at a time, so every branch is checked on top of everything merged before
+it; `ap-git-sync merge` and `ap-check` refuse a branch that is behind main.
 
 **Long check waits.** The project's check may run its heavy steps one at a time, so a helper's
 check can wait for another's. When a helper reports long waits, write them on the run issue.
@@ -661,7 +669,8 @@ once, and then merged into main. Their helpers do not run the merge turn's check
    It first fetches: when main is no longer the commit the batch was checked on, it merges
    nothing. Else it merges each passed pull request in its order (`--squash
    --match-head-commit`, the commit the batch merged), stops at the first one it cannot merge,
-   and checks that main has the tree the batch checked. Then `ap-git-sync pull` here, and send
+   and checks that main has the tree the batch checked. Then check main (section 4, step 3,
+   "Main after each merge"), and send
    each merged one's helper (SendMessage): `BATCH MERGED #<PR>. It was merged with a batch: write
    the closing comment, close the issue, and do the "At the end" steps.`
    - Exit 1: nothing was merged (the first one has a new commit since the check, or GitHub
