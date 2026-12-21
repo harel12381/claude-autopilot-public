@@ -127,8 +127,8 @@ the helpers out of each other's way:
   builds on another. It changes only issues of the run's list, leaves alone every issue that waits
   on the owner or that a helper or a pull request is on, and never makes a product choice. A
   planner that fails costs nothing: the run goes on with the list as it was. A run that goes on
-  after it was cut off has a summary already: its planner gets the time of it (`--since`) and
-  reads only the issues that changed.
+  after it was cut off has a summary already: its planner gets the time the last planner
+  started (`--since`) and reads only the issues that changed.
 - **The computer is tested before the first check** (`hooks.preflight`, through `ap-run
   preflight`). A long check finds missing tools one at a time; this names them all in seconds.
 - **What only the owner can do gets its own issue** (`status:waiting-for-owner`), never only a line

@@ -343,8 +343,8 @@ helper guessing. So every run, before the first helper (a run that goes on in an
 1. Start it with the `planner` brief ("The briefs" above): `ap-brief planner --run <RUN> --n
    "<the issue numbers of the list from step 2, in its order>"`. When the run goes on in an open
    `[autopilot]` issue that already has a planner summary, give the planner its time, so it reads
-   only what changed: `ap-brief planner ... --since <the time of the last summary>`. This prints
-   the time that planner started (nothing: no summary of yours with a time, so no `--since`):
+   only what changed: `ap-brief planner ... --since <the time the last planner started>`. This
+   command prints it (nothing: no summary of yours with a time, so no `--since`):
    ```bash
    gh issue view <RUN> --json comments --jq '[.comments[] | select(.viewerDidAuthor and (.body | startswith("**Planner**")))] | last | .body // "" | capture("Started: (?<t>[0-9T:-]+Z)\\. Read: ") | .t'
    ```

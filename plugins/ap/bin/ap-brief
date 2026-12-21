@@ -7,7 +7,7 @@
 #   ap-brief helper   --run 11 --n "47" [--slot 1] [--worktree ap-1b] [--here] [--note "<a limit>"]
 #   ap-brief reviewer --run 11 --n "47" --pr 52
 #   ap-brief planner  --run 11 --n "47 52 60"      # the run's whole list, in its order
-#                    [--since <the last planner's summary>]  # a run that goes on: read only what changed
+#                    [--since <the time the last planner started>]  # a run that goes on: read only what changed
 #   ap-brief retro    --run 11
 #   (--here: the owner is at the computer, /ap:work: the helper also gets briefs/here.md)
 #   (each also takes --date YYYY-MM-DD, the run's first day, default today, and --scratchpad
