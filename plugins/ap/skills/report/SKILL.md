@@ -84,7 +84,8 @@ it (a list of bug kinds, a screen checklist, a list of what only a real device c
      sessions use the main checkout. Then run the project's check (`check`), push with
      `ap-git-sync push`, open the pull request into `<main_branch>`, and merge it
      (`ap-git-sync merge <PR>`: it waits until GitHub knows it can merge, then squash-merges
-     HEAD with `--match-head-commit`) only after the
+     HEAD with `--match-head-commit`; it refuses a branch behind main: merge `origin/<main_branch>`
+     in, check again, push) only after the
      check passed. The project's own merge rules (its `CLAUDE.md`) hold too.
    - A test or a sweep step: add it to the bug issue under **When is it done**: "A test that
      fails on the old code: <which>". Whoever fixes the bug writes it first, sees it fail, then

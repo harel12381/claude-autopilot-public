@@ -14,7 +14,8 @@
 #     files git does not know after the switch), and refuses a tree that is not clean.
 #   - merge waits while GitHub says UNKNOWN or gives the answer of the commit before, then merges
 #     the pull request at HEAD; it merges nothing on CONFLICTING, when GitHub never says, when the
-#     pull request is not open, or after 3 failed gh calls in a row (a fake gh).
+#     pull request is not open, or after 3 failed gh calls in a row (a fake gh); it merges nothing
+#     while the branch is behind develop on origin.
 set -uo pipefail
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -165,6 +166,8 @@ esac
 GH
 chmod +x "$T/bin/gh"
 export FAKE_STATES=$T/states FAKE_MERGED=$T/merged FAKE_HEAD
+# wt1 has every commit of develop (merge refuses a branch that is behind it, below).
+ap-git-sync -C "$T/wt1" fetch -q && g -C "$T/wt1" merge -q --no-edit origin/develop || fail "could not bring wt1 up to date"
 FAKE_HEAD=$(g -C "$T/wt1" rev-parse HEAD)
 merge() { # answers...: merge 7 in wt1 while GitHub gives these answers in turn; sets $code, $out
   printf '%s\n' "$@" >"$T/states"
@@ -194,6 +197,20 @@ merge FAIL
 not_merged "gh pr view #7 failed 3 times in a row" && [ "$(grep -c "HTTP 502" <<<"$out")" = 3 ] ||
   fail "merge did not stop after gh pr view failed 3 times: $out"
 if (cd "$T/wt1" && PATH="$T/bin:$PATH" ap-git-sync merge) >/dev/null 2>&1; then fail "merge with no pull request is no usage error"; fi
+# Develop moves on origin: the branch is behind it, so its check did not see develop's new
+# commit. Merge refuses it, before it asks GitHub, whether or not the commit was fetched here.
+advance behind
+merge "OPEN MERGEABLE HEAD"
+not_merged "fix/1-a is behind develop (origin/develop has commits this checkout has not fetched)" &&
+  grep -qF "git merge origin/develop" <<<"$out" || fail "merge of a branch behind develop (not fetched) was not refused: $out"
+[ "$(cat "$T/states")" = "OPEN MERGEABLE HEAD" ] || fail "merge asked GitHub for a branch it refuses"
+ap-git-sync -C "$T/wt1" fetch -q
+merge "OPEN MERGEABLE HEAD"
+not_merged "fix/1-a is behind develop (1 commit of origin/develop is not in it)" ||
+  fail "merge of a branch behind develop (fetched) was not refused: $out"
+g -C "$T/wt1" merge -q --no-edit origin/develop && FAKE_HEAD=$(g -C "$T/wt1" rev-parse HEAD)
+merge "OPEN MERGEABLE HEAD"
+[ "$code" = 0 ] && [ -s "$T/merged" ] || fail "merge of a branch that has develop again did not merge: $out"
 
 ap-git-sync nothing 2>"$T/p1" && fail "an unknown command passed"
 grep -q "usage: ap-git-sync" "$T/p1" || fail "the usage does not name ap-git-sync: $(cat "$T/p1")"

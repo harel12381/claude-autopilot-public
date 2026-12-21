@@ -84,6 +84,8 @@ When every point is done or left out, or the owner says to stop (finish the poin
    ```bash
    ap-git-sync push && ap-git-sync merge <PR>
    ```
+   `ap-git-sync merge` (and `ap-check`, exit 3) refuses a branch that is behind main: then
+   `ap-git-sync fetch && git merge origin/<main_branch>`, run the check again, push, and merge.
    Then close each one by hand: `gh issue comment <N> --body-file <file> && gh issue close <N>`
    (GitHub may have closed it already: write the comment all the same).
    - The new issue: `Fixed in #<PR>.`, and what was not tested.
