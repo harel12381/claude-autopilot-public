@@ -125,6 +125,15 @@ grep -qF "merges in batches: 4 pull requests in 1 batches, 2 checks (1 to find w
   fail "the batch's saved time is wrong: $(cat "$T/stats2")"
 grep -qF "the queues: 1 checks (600 s) ran while their slot had another issue open: saved at least 10 min" "$T/stats2" ||
   fail "the queue's saved time is wrong: $(cat "$T/stats2")"
+# A merge-turn check that took 0 s (a fast one) is still a merge-turn check to compare with.
+: >"$LOG"
+for l in "merge 0 - -" "batch 3 2 -"; do
+  read -r k s b o <<<"$l"
+  printf '2026-11-02T10:00:00+0200\tx\tpassed\t1\t0\t-\t%s\t-\tabc\t0\tap-1\t%s\t%s\t-\t%s\t%s\n' "$k" "z-$k" "$s" "$b" "$o" >>"$LOG"
+done
+(cd "$R" && ap-check --stats) >"$T/stats3"
+grep -qF "a merge-turn check for each (0 s on average, since then) takes 0 s" "$T/stats3" ||
+  fail "a merge-turn check of 0 s is not compared with: $(cat "$T/stats3")"
 mv "$LOG2" "$LOG"
 (cd "$R" && ap-check --stats 2999-01-01) | grep -q '^a ' && fail "--stats with a date counted older runs"
 bad=$(cd "$R" && ap-check --stats 20261101 2>&1) && fail "--stats took a date it cannot compare: $bad"

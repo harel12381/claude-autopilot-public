@@ -78,10 +78,9 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
   `-q` it, and never chain it after the check in one command (`<CHECK> && ap-git-sync push` in
   the background): a failed push must stop you. When the check passed, push as its own command.
 - **Merge only the commit you checked:** `ap-git-sync merge <PR>`, after `ap-git-sync pushed`.
-  It waits (at most 5 minutes) while GitHub still works out whether the pull request can merge,
-  then runs `gh pr merge <PR> --squash --match-head-commit "$(git rev-parse HEAD)"`: GitHub
-  refuses the merge when the pull request's last commit is not your HEAD (a push that did not
-  arrive). It merges nothing on a conflict: merge `origin/<MAIN>` into your branch first.
+  It waits while GitHub still works out whether the pull request can merge, then squash-merges
+  it only when its last commit is your HEAD (a push that did not arrive is refused). It merges
+  nothing on a conflict: merge `origin/<MAIN>` into your branch first.
 - **The check** is `<CHECK>`, the project's only gate before a merge. Run it in the background
   (`run_in_background: true`) when it takes long, alone in its own command. Never merge when it
   fails: fix the cause, commit, push, and run it again. When it is `ap-check`, a failing part

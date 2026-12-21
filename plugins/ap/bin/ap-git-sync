@@ -20,10 +20,9 @@
 #     last line and the exit code of tail, and a merge then takes the commit before. So push prints
 #     all of git's words, and asks the remote whether the branch is HEAD now. Merge with
 #     `ap-git-sync merge <PR>`: `gh pr merge --squash --match-head-commit "$(git rev-parse HEAD)"`.
-#   - Right after a push, GitHub works out in the background whether the pull request can merge.
-#     Until then it says UNKNOWN, and `gh pr merge` can be refused with "the merge commit cannot be
-#     cleanly created", with no conflict at all. So merge waits until GitHub answers, at most
-#     AP_MERGEABLE_WAIT_S seconds (300; lib/mergeable.sh); only CONFLICTING is a real conflict.
+#   - Right after a push, GitHub still works out whether the pull request can merge, and a merge
+#     then can be refused with no conflict at all: merge waits for its answer (pr_merge of
+#     lib/mergeable.sh). It names the repo of .claude/ap.json (repo) to gh, as ap-batch does.
 #   - `git switch -c x origin/main` makes origin/main the upstream of x, and a plain `git push`
 #     then refuses (the names differ). push always sends HEAD to origin/<branch>.
 #   - push never sends the project's main branch (main_branch in .claude/ap.json), main or master:
@@ -143,7 +142,9 @@ case $cmd in
   merge)
     [ $# = 1 ] && [ -n "$1" ] || usage
     head=$(git rev-parse HEAD) || exit 1
-    mergeable ap-git-sync "$1" && gh pr merge "$1" --squash --match-head-commit "$head" ;;
+    repo=$(ap_config repo "") || { echo "ap-git-sync: not merged: .claude/ap.json cannot be read" >&2; exit 1; }
+    on=(); [ -z "$repo" ] || on=(--repo "$repo") # gh's own guess from the remotes when none is set
+    pr_merge ap-git-sync "$1" "$head" "${on[@]}" ;;
   *)
     usage ;;
 esac

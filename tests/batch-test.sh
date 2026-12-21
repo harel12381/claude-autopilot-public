@@ -60,7 +60,8 @@ CONFIG="\"repo\": \"o/n\", \"owner\": \"O\", \"main_branch\": \"develop\", \"che
 write_config "$M" "{ $CONFIG, \"hooks\": { \"check_setup\": \"bash $T/setup.sh\" } }"
 
 # The fake gh: the pull requests are the lines "<number> <branch>" of $T/prs. `pr view` (whether
-# it can merge) gives the next line of $T/states (the last one stays), MERGEABLE when it is empty.
+# it can merge) says OPEN, the next line of $T/states (the last one stays; MERGEABLE when it is
+# empty), and the branch's last commit on origin.
 mkdir "$T/bin" && g clone -q "$O" "$T/gh-clone" 2>/dev/null || exit 1
 cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
@@ -71,9 +72,11 @@ case "\$1 \$2" in
     b=\$(arg --head "\$*") n=\$(awk -v b="\$(arg --head "\$*")" '\$2 == b {print \$1}' "$T/prs")
     if [ -n "\$n" ]; then echo "\$n \$(git -C "$O" rev-parse "\$b")"; else echo "null null"; fi ;;
   "pr view")
+    can=MERGEABLE
     if [ -s "$T/states" ]; then
-      head -1 "$T/states"; [ "\$(wc -l <"$T/states")" -le 1 ] || sed -i.bak 1d "$T/states"
-    else echo MERGEABLE; fi ;;
+      can=\$(head -1 "$T/states"); [ "\$(wc -l <"$T/states")" -le 1 ] || sed -i.bak 1d "$T/states"
+    fi
+    echo "OPEN \$can \$(git -C "$O" rev-parse "\$(awk -v n="\$3" '\$1 == n {print \$2}' "$T/prs")")" ;;
   "pr merge")
     b=\$(awk -v n="\$3" '\$1 == n {print \$2}' "$T/prs")
     if [ -f "$T/flaky" ]; then rm "$T/flaky"; echo "GraphQL: Base branch was modified. Review and try the merge again." >&2; exit 1; fi
@@ -86,7 +89,7 @@ case "\$1 \$2" in
 esac
 EOF
 chmod +x "$T/bin/gh"
-export PATH="$T/bin:$PATH" AP_BATCH_MERGE_WAIT_S=0 AP_MERGEABLE_POLL_S=0
+export PATH="$T/bin:$PATH" AP_MERGEABLE_POLL_S=0 AP_MERGEABLE_WAIT_S=10
 n=0; for b in one two three four five edit clash bad; do echo "$((n += 1)) $b" >>"$T/prs"; done
 
 RUN=$(cd "$M" && ap-run start) || exit 1
