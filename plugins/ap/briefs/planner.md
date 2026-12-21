@@ -92,9 +92,8 @@ simple English. Its first line is `**Planner**`, its second `Started: <the time 
 added** (`#<n>: type:bug, size:S`), **Duplicates closed**, **Maybe duplicates (left open)**,
 **Split**, **"When is it done" added**, **Sent to <OWNER>**, **Needs another issue first** (each
 pair, new or already written: `#615 needs #610`; and the needs that are over: `#657 needed #532,
-now closed`), **Files**. One line per issue, with its number and a few words. When nothing needed a change, the
-comment says so in one line, after the second line and before **Needs another issue first** and
-**Files**, which are there whenever a pair or a `files` line exists, also when you changed nothing.
+now closed`), **Files**. One line per issue, with its number and a few words. When nothing needed a
+change, say so in one line after the second line; the parts that are not empty still follow.
 
 **Your last message** is for the manager: one line per change (`#<n> labels: type:bug size:S`,
 `closed #<n>: duplicate of #<m>`, `split #<n> into #<a> #<b>`, `#<n> waiting for <OWNER>`), one

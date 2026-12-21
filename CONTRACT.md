@@ -289,7 +289,7 @@ the plugin's `docs/` and root), `<CHECKOUT>` (the full path of the main checkout
   step; with none, `ap-brief` drops that whole line. `<MODELS>` (the planner's) is the same: with
   a `models.guide` file, the step that gives an issue its `model:*` label; with none, no line.
 - `<SINCE>` (the planner's) stands alone on one line too: with `--since <time>` (a GitHub date; only
-  the planner's), the part that makes it read in full only the issues that changed after that time,
+  the planner's), the part `briefs/since.md` (its `<TIME>` is that time), that makes it read in full only the issues that changed after that time,
   and take the rest from the last planner summary on the run issue; without it, no line.
 - `--here` (only the helper's, from `/ap:work`) adds `briefs/here.md` after the project's part: the
   owner is at the computer, so a question is asked at once.

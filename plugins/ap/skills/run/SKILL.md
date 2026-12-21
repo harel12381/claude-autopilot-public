@@ -245,8 +245,8 @@ other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0
 - **Is the computer ready?** When `hooks.preflight` is set, run it first: `ap-run preflight <run
   id>` (it takes seconds). It prints one line per missing tool or access, and fixes what it can by
   itself (start Docker). Write its lines on the run issue. A missing tool that the check needs: as
-  "Something only the owner can do" (section 0). Then run the check on main. A check that fails only
-  for that tool is not a red main: open no `P0` bug for it. Nothing can merge without the check, so
+  "Something only the owner can do" (section 0). Then run the check on main. When it fails
+  only for that tool, main is not red: open no `P0` bug. But nothing can merge without the check, so
   start no helper, and stop the run (step 6, without its last deploy).
 - **Is main green?** Run the project's check (`check` in `.claude/ap.json`) on main.
 - **Main is red:** that comes before everything. Open a `type:bug`, `P0` issue with the failing

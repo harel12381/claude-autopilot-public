@@ -102,9 +102,11 @@ for since in yesterday '2026-12-20"; date' 2026-12-20T10:15; do
   run planner --run 11 --n 7 --since "$since"; rc=$?
   [ $rc = 2 ] || fail "planner --since '$since': exit $rc, not 2"
 done
-# The time that run looks for in the last summary is written as the planner's brief says.
+# The planner and run's command for --since pick the same summary, and the time that run looks for in it is written as the planner's brief says.
 grep -qF 'Started: <the time you noted>. Read:' "$B/planner-11-7.md" && grep -qF '"Started: (?<t>' "$ROOT/plugins/ap/skills/run/SKILL.md" ||
   fail "the planner's summary and run's command for --since do not name the same line"
+pick=$(grep -o "\[\.comments\[\].*| last" "$ROOT/plugins/ap/skills/run/SKILL.md")
+[ -n "$pick" ] && grep -qF -- "$pick" "$B/planner-11-7.md" || fail "the planner and run's command for --since pick another summary"
 run helper --run 11 --n 7 --since 2026-12-20; rc=$?
 [ $rc = 2 ] || fail "helper --since: exit $rc, not 2"
 run retro --run 11; rc=$?
