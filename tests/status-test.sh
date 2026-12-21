@@ -157,7 +157,7 @@ since=$(q none "r['since']['from']" | tr -d '"')
 want=$(printf '%(%Y-%m-%dT%H)T' $((EPOCHSECONDS - 86400)))
 [[ $since == "$want"* ]] || fail "no run: since $since, not 24 hours ago ($want...)"
 grep -q "autopilot" "$T/gh-calls" && fail "no run: it listed the run issues"
-[ "$(wc -l <"$T/gh-calls")" = 7 ] || fail "no run: not one gh call per list: $(cat "$T/gh-calls")"
+[ "$(wc -l <"$T/gh-calls")" -eq 7 ] || fail "no run: not one gh call per list: $(cat "$T/gh-calls")"
 sort "$T/gh-calls" | uniq -d | grep . && fail "no run: the same gh call twice"
 
 # A branch on origin named for an issue: the run leaves it out, so it is in progress, not ready.
@@ -229,7 +229,7 @@ is run "r['groups']['in_progress']['items'][0].get('place')" '"slot 1"'
 started=$(head -1 "$M/.git/ap-autopilot/run-$run")
 is run "r['since']['from'].startswith('${started/ /T}')" "true"
 grep -qF -- "created:>=${started/ /T}" "$T/gh-calls" || fail "a run: opened is not since the run started: $(cat "$T/gh-calls")"
-[ "$(wc -l <"$T/gh-calls")" = 8 ] || fail "a run: not one gh call per list: $(cat "$T/gh-calls")"
+[ "$(wc -l <"$T/gh-calls")" -eq 8 ] || fail "a run: not one gh call per list: $(cat "$T/gh-calls")"
 snapshot after
 cmp -s "$T/before.snap" "$T/after.snap" || fail "ap-status changed something: $(diff "$T/before.snap" "$T/after.snap")"
 

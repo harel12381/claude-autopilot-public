@@ -71,7 +71,7 @@ no_row() { # name, case, check
 # Off, and what it needs.
 config "\"site\": \"http://site.test\", \"parts\": { \"qa\": false }, $QA"
 qa off
-[ "$(rc off)" = 3 ] && [ "$(wc -l <"$T/off.out")" = 1 ] && grep -q "off in this project" "$T/off.out" ||
+[ "$(rc off)" = 3 ] && [ "$(wc -l <"$T/off.out")" -eq 1 ] && grep -q "off in this project" "$T/off.out" ||
   fail "parts.qa false: exit $(rc off), not 3 with one line: $(out off)"
 config "\"site\": \"http://site.test\", \"parts\": { \"qa\": true }, $QA"
 mkdir -p "$T/nopy"

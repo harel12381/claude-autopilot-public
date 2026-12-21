@@ -104,7 +104,7 @@ verdict() { mkdir -p "$OUT/$1" && printf '%s\n' "$2" >"$OUT/$1/verdict.md"; }
 # Off.
 config '"parts": { "bug_reports": false }'
 br off pending
-[ "$(rc off)" = 3 ] && [ "$(wc -l <"$T/off.out")" = 1 ] || fail "parts.bug_reports false: exit $(rc off), not 3 with one line: $(out off)"
+[ "$(rc off)" = 3 ] && [ "$(wc -l <"$T/off.out")" -eq 1 ] || fail "parts.bug_reports false: exit $(rc off), not 3 with one line: $(out off)"
 config '"parts": { "bug_reports": true }'
 br nohook pending
 [ "$(rc nohook)" = 3 ] || fail "no hooks.reports: exit $(rc nohook), not 3: $(out nohook)"
