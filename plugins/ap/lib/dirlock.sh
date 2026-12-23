@@ -12,19 +12,17 @@
 
 # shellcheck source=plugins/ap/lib/proc-tree.sh
 source "$(dirname "${BASH_SOURCE[0]}")/proc-tree.sh" # pid_runs
+# shellcheck source=plugins/ap/lib/portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/portable.sh" # file_mtime
 
 # lock: its owner line, empty while it is written or once the lock is gone (never a failure: a
 # caller with set -e would stop there)
 dirlock_owner() { cat "$1/owner" 2>/dev/null || true; }
 
-dirlock_mtime() { # path: its time in seconds since 1970 (GNU stat, then BSD stat), else now
-  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$EPOCHSECONDS"
-}
-
 dirlock_dead() { # lock, age limit in s (0: none): true when nobody holds it any more
   local o pid age
   o=$(dirlock_owner "$1"); pid=${o%% *}
-  age=$(( EPOCHSECONDS - $(dirlock_mtime "$1") ))
+  age=$(( EPOCHSECONDS - $(file_mtime "$1") ))
   { [ -n "$pid" ] && ! pid_runs "$pid"; } || { [ -z "$pid" ] && [ $age -gt 60 ]; } \
     || { [ "$2" -gt 0 ] && [ $age -gt "$2" ]; }
 }
