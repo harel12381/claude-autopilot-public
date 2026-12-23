@@ -11,7 +11,8 @@
 #     is no git repository, and a bash older than 5 (where this computer has one);
 #   - of several at once (the manager and its helpers) one waits, and the others exit 0: the one
 #     whose limit ends first, whichever came first; one that was killed is replaced;
-#   - the one that waits exits 0 when its run ends, or when another session leads the run;
+#   - the one that waits exits 0 when its run ends, when another session leads the run, or when the
+#     program that started it (Claude Code) is gone;
 #   - a run that waits is not taken for one that was closed;
 #   - hooks/hooks.json is valid JSON and runs this script for a usage limit, in the background,
 #     with more time than the longest wait.
@@ -170,6 +171,19 @@ WAITING+=("$(waiter "$B")")
 run s2 alive "$B"
 wait_until 60 ended 1 || fail "the hook still waits after another session took the run"
 all_silent "another session took the run"
+
+# The program that starts the hook is stopped while the hook waits.
+input s2 "$hour" >"$T/input"
+bash -c 'cd "$1" && { bash "$2" <"$3" 2>"$4" & } && exec sleep 300' _ "$M" "$BIN/ap-limit-hook" "$T/input" "$T/err-1" &
+claude=$!
+WAITING+=("$claude")
+wait_until 60 waiter_runs "$B" || fail "no hook waits for the third run"
+left_over=$(waiter "$B")
+WAITING+=("$left_over")
+kill "$claude"; wait "$claude" 2>/dev/null
+gone() { ! pid_runs "$left_over"; }
+wait_until 60 gone || fail "the hook still waits after the program that started it is gone"
+[ -z "$(cat "$T/err-1")" ] || fail "a hook whose program is gone says: $(cat "$T/err-1")"
 
 # --- hooks/hooks.json ---
 out=$("$PY" -I -c '

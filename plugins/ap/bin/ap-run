@@ -166,7 +166,7 @@ case "${1:-}" in
     fi
     while IFS= read -r f; do forget_run "${f##*/run-}"; done \
       < <(find "$DIR" -name 'run-*' -mmin +$((FRESH_MIN * 2)))
-    find "$DIR" -name 'session-*' -mmin +$((FRESH_MIN * 2)) -delete
+    find "$DIR" \( -name 'session-*' -o -name 'limit-*' \) -mmin +$((FRESH_MIN * 2)) -delete
     id="$(date +%Y%m%d-%H%M%S)-$$"
     date '+%F %T' >"$DIR/run-$id"
     keep_session "$id"

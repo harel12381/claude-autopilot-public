@@ -15,8 +15,8 @@
 # limit stops the manager and each helper, so the hook runs several times. One of them waits, the
 # one in limit-<run> ("<process id> <the limit's end>"): the earliest end wins, and of equal ones
 # the newest. A wake that comes too early is refused, and starts the hook again. It also stops
-# waiting when `end` deletes limit-<run>, or another session leads the run. While it waits, the run
-# counts as one that goes on.
+# waiting when `end` deletes limit-<run>, another session leads the run, or Claude Code was closed
+# (that does not stop its hooks). While it waits, the run counts as one that goes on.
 #
 # It wakes the manager 5 minutes after the limit's end (lib/usage-limit.sh reads it from the
 # message): when the app or the terminal goes on by itself at the end, that comes first. It looks
@@ -48,6 +48,9 @@ keeps_wait() { # it is still the one that waits
   [ "$pid" != $$ ] || return 0
   [ "$end" -gt "$over" ] && take_wait # two wrote at the same moment
 }
+session_open() { # Claude Code, which started this hook, still runs. In Git Bash its id is not known (1).
+  [ "$PPID" -le 1 ] || pid_runs "$PPID"
+}
 
 session=$(field session_id) run=
 [ -n "$session" ] || exit 0
@@ -66,7 +69,7 @@ if read -r pid end 2>/dev/null <"$wait_file" && [ "$end" -lt "$over" ] && pid_ru
 take_wait
 while [ "$EPOCHSECONDS" -lt $((over + MARGIN)) ]; do
   sleep "$STEP"
-  keeps_wait && leads "$run" || exit 0
+  keeps_wait && leads "$run" && session_open || exit 0
   touch -c "$DIR/run-$run" "$(session_file "$run")"
 done
 rm -f "$wait_file"
