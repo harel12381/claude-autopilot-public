@@ -16,6 +16,7 @@
 #   - no run at all, and a project with none of the optional settings: no run part, "since" is
 #     24 hours ago, no run issue list, and no phone group;
 #   - one gh call per kind of list; a list that fails is named, and the rest still shows;
+#   - a run issue with more than 100 comments: the report has what the last ones say;
 #   - many open issues: all of them are counted; a list that is longer than gh gives is named;
 #   - it changes nothing: the checkouts and the runs' files are as before;
 #   - the claims (ap-claim): an issue someone else holds is in progress with its holder, and a
@@ -48,6 +49,7 @@ case "\$*" in
   *"closed:>="*) f=closed ;;
   "pr list"*"--state merged"*) f=merged ;;
   "pr list"*) f=prs ;;
+  "issue view "*) f=view ;;
   "issue list"*) f=issues ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
@@ -279,6 +281,20 @@ status noclaims --json
 is noclaims "[e for e in r['errors'] if e.startswith('claims:')] != []" "true"
 g -C "$M" remote set-url origin "$M.origin.git"
 g -C "$M" push -q origin :refs/ap-claims/2 :refs/ap-claims/3 || fail "could not remove the claims"
+
+# A long run: a list has only the first 100 comments of its issue, and the report needs the last ones.
+cat >"$T/gh/run_issues.json" <<EOF
+[{"number":15,"title":"[autopilot] Run of today","url":"https://x/15","body":"Run id: $run",
+  "comments":$(comments 115 '#5 merged in #20: a fix' | sed 's/]$//'),
+   {"body":"**Stop:** STOP AFTER 2"},{"body":"#6 merged in #21: the last one"}]}]
+EOF
+status longrun --json
+is longrun "r['errors']" "[]"
+is longrun "r['runs'][0]['issue']['number']" "15"
+is longrun "r['runs'][0]['counts']['merged']" "[5, 6]"
+is longrun "r['runs'][0]['stop']['written']" '"STOP AFTER 2"'
+is longrun "r['runs'][0]['last_comment']" '"#6 merged in #21: the last one"'
+[ "$(grep -c "^issue view" "$T/gh-calls")" = 1 ] || fail "a long run: not one issue is read again: $(cat "$T/gh-calls")"
 
 # The end of the run: no run part any more.
 (cd "$M" && ap-run end "$run" >/dev/null 2>&1)

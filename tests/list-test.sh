@@ -16,7 +16,8 @@
 #   - an issue someone else holds (ap-claim; the same person on another computer too) is left
 #     out and said, named or stopped too; one held on this computer is taken; claims that cannot
 #     be read stop the list (exit 2);
-#   - a list that gh cannot give: exit 2, with gh's words;
+#   - an issue with more than 100 comments: the last one counts, and a **Decided** after the 100th;
+#   - a list that gh cannot give, or an issue it cannot read again: exit 2, with gh's words;
 #   - many open issues: all of them are read, also the oldest; each list that is longer than gh
 #     gives is named in a "not complete:" line, and a named issue that is not in it is not said to
 #     be closed.
@@ -42,6 +43,7 @@ case "\$*" in
   *"--label status:in-progress"*) f=stopped ;;
   *"[retro] in:title"*) f=lookback ;;
   "pr list"*) f=prs ;;
+  "issue view "*) f=view ;;
   "issue list"*) f=issues ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
@@ -135,6 +137,21 @@ takes other -- 20 2 5 8 1 7 22 6
 says other "left out: #12 (stopped in the middle, but another run goes on: $run)"
 takes mine --run "$run" -- 12 13 20 2 5 8 1 7 22 6
 (cd "$M" && ap-run end "$run" >/dev/null 2>&1)
+
+# Long issues: a list has only the first 100 comments of each. #18's last comment is a stop now, #12's
+# is not any more, and #22 is decided after its 100th.
+cp "$T/gh/stopped.json" "$T/gh/lookback.json" "$T"
+cat >"$T/gh/stopped.json" <<EOF
+[{"number":12,"comments":$(comments 100 "**Stopped in the middle.** Once." | sed 's/]$//'),{"body":"Went on with it."}]},
+ {"number":18,"comments":$(comments 117 "**Stopped in the middle.** Half done.")}]
+EOF
+echo "[{\"number\":22,\"comments\":$(comments 101 "**Decided** (Dana)")}]" >"$T/gh/lookback.json"
+takes long -- 18 22 2 5 8 1 7 20 6
+[ "$(grep -c "^issue view" "$T/gh-calls")" = 3 ] || fail "long: not each long issue is read again: $(cat "$T/gh-calls")"
+FAKE_GH_FAIL=view list noview
+[ "$(cat "$T/noview.rc")" = 2 ] && grep -q "gh could not list stopped: HTTP 502" "$T/noview.err" ||
+  fail "gh could not read an issue again: exit $(cat "$T/noview.rc"): $(cat "$T/noview.err")"
+mv "$T/stopped.json" "$T/lookback.json" "$T/gh/"
 
 # Issue numbers: only those, in that order, with the limit (a P0 is kept); a closed one is said.
 takes named --label type:bug 7 8 99 2 -- 7 2

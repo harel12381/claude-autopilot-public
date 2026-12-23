@@ -15,9 +15,9 @@
 #
 # Each list comes from one `gh` call (open issues, the blocked ones with their comments, the
 # [retro] ones with their comments, open pull requests, run issues, issues opened, closed, pull
-# requests merged since), never one per issue. A
-# list that fails is named in the report ("Could not read"), and the rest still shows; so is one
-# that may have been cut ("Not complete", lib/gh-list.sh).
+# requests merged since), and one more for an issue with 100 comments or more
+# (lib/gh-comments.sh). A list that fails is named in the report ("Could not read"), and the rest
+# still shows; so is one that may have been cut ("Not complete", lib/gh-list.sh).
 # The runs, slots and stops are the files of ap-run (lib/run-dir.sh). lib/status.py builds the
 # report from what this script gathers, with lib/issues.py, which ap-list shares: "ready" is the
 # list a run would take, but for the stopped issues (under "in progress"). Exit 0: a report; 2: it

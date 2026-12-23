@@ -27,7 +27,8 @@
 #   - every `ap-run <command>` and `ap-batch <command>` that run and the briefs name is a command
 #     of that script (its usage line);
 #   - a list from GitHub is read whole (CONTRACT.md, "A list from GitHub"): no script runs `gh ...
-#     list` but through gh_list, and each one in a skill, a brief or a doc has the limit;
+#     list` but through gh_list, and each one in a skill, a brief or a doc has the limit; none asks
+#     for the comments but through gh_json_list;
 #   - each helper holds one issue: no brief, run or CONTRACT.md tells a helper to take a second
 #     issue (`QUEUE #`, `GO ON with`, `Your queue:`, `working #`), and run gives a queued issue
 #     to a fresh helper.
@@ -163,6 +164,12 @@ done
 source "$PLUGIN/lib/gh-list.sh" # GH_LIST_MAX
 raw=$(cd "$PLUGIN" && grep -nE '(^|[^a-z_-])gh_?( (-R|--repo)[ =][^ ]+)? [a-z]+ (item-)?list' bin/* lib/*.sh | grep -vE '^[^:]+:[0-9]+: *#|--head ')
 [ -z "$raw" ] || fail "a script reads a list without gh_list: $raw"
+for f in "$PLUGIN"/bin/* "$PLUGIN"/lib/*.sh; do
+  # A command over several lines is one line here.
+  raw=$(awk '{ more = sub(/\\$/, ""); printf "%s%s", $0, more ? "" : "\n" }' "$f" |
+    grep -E '^[^#]*(gh_list|list_) .*--json [A-Za-z,]*comments')
+  [ -z "$raw" ] || fail "${f#"$PLUGIN/"} reads comments without gh_json_list, so only the first 100: $raw"
+done
 for f in "$SKILLS"/*/SKILL.md "$PLUGIN"/briefs/*.md "$PLUGIN"/docs/*.md; do
   # Each command, from the word after `list` to its closing backtick, on one line.
   short=$(tr -s '\n ' '  ' <"$f" | awk -v whole="--limit $GH_LIST_MAX( |$)" '{
@@ -171,9 +178,10 @@ for f in "$SKILLS"/*/SKILL.md "$PLUGIN"/briefs/*.md "$PLUGIN"/docs/*.md; do
       sub(/`.*/, "", c[i])
       if (c[i] ~ /--search "<|--head |--limit 1( |$)/) continue
       if (c[i] !~ whole) print "gh ... list" c[i]
+      if (c[i] ~ /--json [A-Za-z,]*comments/) print "gh ... list" c[i] " (only 100 comments of each)"
     }
   }')
-  [ -z "$short" ] || fail "${f#"$PLUGIN/"}: a list with no --limit $GH_LIST_MAX: $short"
+  [ -z "$short" ] || fail "${f#"$PLUGIN/"}: a list with no --limit $GH_LIST_MAX, or with comments: $short"
 done
 
 # Each helper holds one issue: a queued issue goes to a fresh helper, never to one that has an

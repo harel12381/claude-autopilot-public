@@ -32,8 +32,9 @@
 # open pull request (`open PR #M`) or a branch (`branch <name>`), then a "not complete:" line for
 # each list of GitHub that may have been cut (lib/gh-list.sh), then the label limit.
 # Four `gh` calls at once: the open issues, the ones in progress with their comments, the [retro] ones
-# with their comments, the open pull requests; and one fetch of the claims from origin. Exit 0: the list; 2: it could not run (gh's words
-# on stderr).
+# with their comments, the open pull requests; one more for an issue with 100 comments or more
+# (lib/gh-comments.sh); and one fetch of the claims from origin. Exit 0: the list; 2: it could not
+# run (gh's words on stderr).
 set -euo pipefail
 LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
 # shellcheck source=plugins/ap/lib/require.sh

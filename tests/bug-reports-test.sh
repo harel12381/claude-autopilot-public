@@ -16,8 +16,9 @@
 #   - refused verdicts: a secret, an area the repository does not have, a field it does not know,
 #     as-intended when every report is the owner's own; the report stays new;
 #   - why-pending lists only open bugs from reports with no why-missed comment (not a feature,
-#     not one waiting for triage); found leaves out the user's quote; why posts the comment, and
-#     status:triage when the agent did not find the bug;
+#     not one waiting for triage, not one where that comment comes after 100 others); found leaves
+#     out the user's quote; why posts the comment, and status:triage when the agent did not find
+#     the bug;
 #   - sync marks a report whose issue was closed, and moves one whose issue was closed as a
 #     duplicate to the issue that stays open;
 #   - a list that was cut is said, and what came of it is used.
@@ -59,10 +60,14 @@ report() { # id, kind, text: a new report in the store, with a picture
 state() { cat "$T/store/$1/state"; }
 
 # The fake gh: answers by the call's words; its answers after --jq, as gh prints them. A list first
-# says how long it is, as lib/gh-list.sh asks (FAKE_LENGTH, 1 when it is not set).
+# says how long it is, as lib/gh-list.sh asks (FAKE_LENGTH, 1 when it is not set). The list of
+# why-pending comes from fake-gh-list.py, which cuts it, and the comments in it, where gh does.
 cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
+case "\$*" in "issue list --label user-report --state open"*)
+  exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/gh/why.json" "\$@" ;;
+esac
 [ "\$2" != list ] || echo "\${FAKE_LENGTH:-1}"
 case "\$*" in
   "label list"*) echo "app,map" ;;
@@ -83,7 +88,6 @@ case "\$*" in
   "issue view 7 --json state,labels"*) printf 'OPEN\n\n' ;;
   "issue view 22 --json number,state,stateReason,labels"*) echo "22 bug" ;;
   "issue view "*) cat "$T/gh/issue-\$3.json" ;;
-  "issue list --label user-report --state open"*) cat "$T/gh/why.json" ;;
   "issue list --state all --label user-report"*) cat "$T/gh/states.txt" ;;
   "api graphql"*) cat "$T/gh/dup.txt" ;;
   "project item-add"*) ;;
@@ -233,10 +237,11 @@ def issue(n, labels, comments=(), title='[bug] The menu'):
     return {'number': n, 'title': title, 'state': 'OPEN', 'body': body, 'labels': [{'name': l} for l in labels],
             'comments': [{'body': c} for c in comments]}
 issues = [issue(10, ['type:bug', 'user-report']), issue(11, ['type:feature', 'user-report']),
-          issue(12, ['type:bug', 'user-report'], ['**Why our checks missed it.** done']),
+          issue(12, ['type:bug', 'user-report'], ['It is still there.'] * 100 + ['**Why our checks missed it.** done']),
           issue(13, ['type:bug', 'user-report', 'status:triage'])]
 json.dump(issues, open(sys.argv[2] + '/why.json', 'w', encoding='utf-8'))
-json.dump(issues[0], open(sys.argv[2] + '/issue-10.json', 'w', encoding='utf-8'))
+for i in issues[0], issues[2]:
+    json.dump(i, open('%s/issue-%d.json' % (sys.argv[2], i['number']), 'w', encoding='utf-8'))
 EOF
 br whyp why-pending
 grep -qx "Waiting for the why-missed agent: 10" "$T/whyp.out" || fail "why-pending: $(out whyp)"
@@ -269,6 +274,8 @@ br longpending pending
   fail "pending with a list that was cut: exit $(rc longpending): $(out longpending)"
 grep -qx "#5 An open issue" "$OUT/open-issues.txt" && grep -q "^(not complete: the list stops at 5000" "$OUT/open-issues.txt" ||
   fail "pending with a list that was cut: open-issues.txt: $(cat "$OUT/open-issues.txt")"
+"$PY" -c 'import json, sys; i = json.load(open(sys.argv[1])); json.dump(i[:1] + i[1:2] * 1000, open(sys.argv[1], "w"))' "$T/gh/why.json" ||
+  fail "could not write the long list"
 br longwhy why-pending
 [ "$(rc longwhy)" = 0 ] && grep -q "the open user-report issues: the list stops at" "$T/longwhy.out" &&
   grep -q "^Waiting for the why-missed agent: 10" "$T/longwhy.out" ||
