@@ -29,9 +29,7 @@ source "$LIB/require.sh"
 # shellcheck source=plugins/ap/lib/config.sh
 source "$LIB/config.sh" # ap_config, ap_python
 # shellcheck source=plugins/ap/lib/run-dir.sh
-source "$LIB/run-dir.sh" # MAIN, DIR, going_on, stop_file, remote_branches
-# shellcheck source=plugins/ap/lib/portable.sh
-source "$LIB/portable.sh" # file_mtime
+source "$LIB/run-dir.sh" # MAIN, DIR, going_on, stop_file, remote_branches, file_mtime
 # shellcheck source=plugins/ap/lib/run-stop.sh
 source "$LIB/run-stop.sh" # stop_left
 # shellcheck source=plugins/ap/lib/facts.sh

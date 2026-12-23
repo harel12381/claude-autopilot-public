@@ -43,7 +43,7 @@ cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
 case "\$*" in
-  *"--label status:in-progress"*) f=stopped ;;
+  *"--label status:in-progress"*) f=in_progress ;;
   *"[retro] in:title"*) f=lookback ;;
   "pr list"*) f=prs ;;
   "issue view "*) f=view ;;
@@ -84,7 +84,7 @@ issue() { # number, title, labels...
   issue 22 '[retro] Lessons not decided' P2 type:chore area:tooling
   echo "]"
 } >"$T/gh/issues.json"
-cat >"$T/gh/stopped.json" <<'EOF'
+cat >"$T/gh/in_progress.json" <<'EOF'
 [{"number":12,"updatedAt":"2026-12-01T08:00:00Z","comments":[{"body":"Took it."},{"body":"**Stopped in the middle.** The branch has the fix."}]},
  {"number":13,"updatedAt":"2026-12-02T08:00:00Z","comments":[{"body":"\n**Stopped in the middle.** Half done."}]},
  {"number":23,"updatedAt":"2026-12-03T08:00:00Z","comments":[]},
@@ -157,9 +157,9 @@ takes mine --run "$run" -- 12 13 20 2 5 8 1 7 22 6
 
 # Long issues: a list has only the first 100 comments of each. #18's last comment is a stop now, #12's
 # is not any more, and #22 is decided after its 100th.
-cp "$T/gh/stopped.json" "$T/gh/lookback.json" "$T"
-cat >"$T/gh/stopped.json" <<EOF
-[{"number":12,"updatedAt":"2026-12-04T08:00:00Z","comments":$(comments 100 "**Stopped in the middle.** Once." | sed 's/]$//'),{"body":"Went on with it."}]},
+cp "$T/gh/in_progress.json" "$T/gh/lookback.json" "$T"
+cat >"$T/gh/in_progress.json" <<EOF
+[{"number":12,"updatedAt":"2026-12-04T08:00:00Z","comments":$(comments 101 "**Stopped in the middle.** Once." "Went on with it.")},
  {"number":18,"updatedAt":"2026-12-05T08:00:00Z","comments":$(comments 117 "**Stopped in the middle.** Half done.")}]
 EOF
 echo "[{\"number\":22,\"comments\":$(comments 101 "**Decided** (Dana)")}]" >"$T/gh/lookback.json"
@@ -169,7 +169,7 @@ nobody long "left out: #12 (in progress, but nobody holds it; last change 2026-1
 FAKE_GH_FAIL=view list noview
 [ "$(cat "$T/noview.rc")" = 2 ] && grep -q "gh could not list in_progress: HTTP 502" "$T/noview.err" ||
   fail "gh could not read an issue again: exit $(cat "$T/noview.rc"): $(cat "$T/noview.err")"
-mv "$T/stopped.json" "$T/lookback.json" "$T/gh/"
+mv "$T/in_progress.json" "$T/lookback.json" "$T/gh/"
 
 # Issue numbers: only those, in that order, with the limit (a P0 is kept); a closed one is said.
 takes named --label type:bug 7 8 99 2 -- 7 2

@@ -3,7 +3,7 @@
 # "@@ <name>". Loaded with `source`; it only defines functions. They need $FACTS, a temporary file:
 # the lists wait in files next to it ("$FACTS".*), which the script removes at its end.
 # shellcheck source=plugins/ap/lib/gh-comments.sh
-source "$(dirname "${BASH_SOURCE[0]}")/gh-comments.sh" # gh_json_list, GH_LIST_CUT
+source "${BASH_SOURCE[0]%/*}/gh-comments.sh" # gh_json_list, GH_LIST_CUT
 
 part() { printf '@@ %s\n' "$1"; } # name: the start of one part
 GH=() # the parts gh_part started, in their order

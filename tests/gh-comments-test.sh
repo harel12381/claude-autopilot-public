@@ -6,7 +6,8 @@
 #   - a list of pull requests reads them again as pull requests; one with no comments asked, and an
 #     empty one, are printed as they are;
 #   - a list that was cut: what came is printed, and stderr and GH_LIST_CUT say it;
-#   - gh fails, for the list or for one issue: exit 1, its words on stderr.
+#   - gh fails, for the list or for one issue: exit 1, its words on stderr; no --repo or no --json (in
+#     another form too), which an issue read again needs: exit 1 at once, not at the first long issue.
 #
 #   bash tests/gh-comments-test.sh
 set -uo pipefail
@@ -61,17 +62,21 @@ FAKE_FAILS=view list issue list --repo o/n --json number,comments
 [ $rc = 1 ] && grep -q "HTTP 502" "$T/err" || fail "gh failed for one issue: exit $rc: $(cat "$T/err")"
 FAKE_FAILS=list list issue list --repo o/n --json number,comments
 [ $rc = 1 ] && grep -q "HTTP 502" "$T/err" && [ ! -s "$T/out" ] || fail "gh failed for the list: exit $rc: $(cat "$T/out" "$T/err")"
+for args in "--json number,comments" "--repo o/n" "-R o/n --json number,comments"; do
+  list issue list $args
+  [ $rc = 1 ] && grep -q "needs --repo <r> and --json <f>" "$T/err" && [ ! -s "$T/calls" ] || fail "$args: exit $rc: $(cat "$T/err" "$T/calls")"
+done
 
 echo '[{"number":2,"title":"a\nb {x}"},{"number":1,"title":"[y]"}]' >"$T/gh/list.json"
-list issue list --json number,title
+list issue list --repo o/n --json number,title
 [ $rc = 0 ] && [ "$("$PY" -I -c 'import json, sys; print(json.load(sys.stdin) == json.load(open(sys.argv[1])))' "$T/gh/list.json" <"$T/out")" = True ] ||
   fail "a list with no comments: exit $rc: $(cat "$T/out" "$T/err")"
 rm "$T/gh/list.json"
-list issue list --json number,comments
+list issue list --repo o/n --json number,comments
 [ $rc = 0 ] && [ "$(cat "$T/out")" = "[]" ] || fail "an empty list: exit $rc: $(cat "$T/out" "$T/err")"
 
 long_list 1200 >"$T/gh/list.json"
-list issue list --label type:bug --json number,comments
+list issue list --repo o/n --label type:bug --json number,comments
 [ $rc = 0 ] && [ "$(grep -o '"number"' "$T/out" | wc -l | tr -d ' ')" = 1000 ] || fail "a list that was cut: exit $rc"
 grep -q "^the things: the list stops at 1000" "$T/err" && [[ $GH_LIST_CUT == "the list stops at 1000"* ]] ||
   fail "a list that was cut does not say so: $(cat "$T/err"), GH_LIST_CUT=$GH_LIST_CUT"

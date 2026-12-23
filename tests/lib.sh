@@ -9,7 +9,7 @@
 #   - PY: the Python 3 that runs here (on Windows, python3 can be a stub that only offers to install it);
 #   - hook_entries <event> <matcher>: the plugin's hooks for it (hooks/hooks.json), one per line, as JSON;
 #   - long_list <n>: a list of n open issues as gh prints it, the newest (#n) first;
-#   - comments <n> <last>: n comments of an issue as gh prints them, the last one with that text;
+#   - comments <n> <text>...: n comments of an issue as gh prints them, the last ones with these texts;
 #   - AP_CLAIM_USER and AP_CLAIM_COMPUTER: who the tests are, so ap-claim never asks gh.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -41,7 +41,8 @@ print(json.dumps([{"number": n, "title": "Issue %d" % n, "labels": [], "comments
 
 comments() {
   "$PY" -I -c 'import json, sys
-print(json.dumps([{"body": "Comment %d" % n} for n in range(1, int(sys.argv[1]))] + [{"body": sys.argv[2]}]))' "$1" "$2"
+last = sys.argv[2:]
+print(json.dumps([{"body": b} for b in ["A comment."] * (int(sys.argv[1]) - len(last)) + last]))' "$@"
 }
 
 backdate() { # file, minutes ago

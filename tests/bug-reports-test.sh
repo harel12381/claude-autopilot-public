@@ -60,12 +60,12 @@ report() { # id, kind, text: a new report in the store, with a picture
 state() { cat "$T/store/$1/state"; }
 
 # The fake gh: answers by the call's words; its answers after --jq, as gh prints them. A list first
-# says how long it is, as lib/gh-list.sh asks (FAKE_LENGTH, 1 when it is not set). The list of
-# why-pending comes from fake-gh-list.py, which cuts it, and the comments in it, where gh does.
+# says how long it is, as lib/gh-list.sh asks (FAKE_LENGTH, 1 when it is not set). The issues of
+# why-pending come from fake-gh-list.py, which cuts their list, and the comments in it, where gh does.
 cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
-case "\$*" in "issue list --label user-report --state open"*)
+case "\$*" in "issue list --label user-report --state open"* | "issue view 1"[02]" "*)
   exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/gh/why.json" "\$@" ;;
 esac
 [ "\$2" != list ] || echo "\${FAKE_LENGTH:-1}"
@@ -87,7 +87,6 @@ case "\$*" in
   "issue view 6 --json state,labels"*) printf 'CLOSED\n\n' ;;
   "issue view 7 --json state,labels"*) printf 'OPEN\n\n' ;;
   "issue view 22 --json number,state,stateReason,labels"*) echo "22 bug" ;;
-  "issue view "*) cat "$T/gh/issue-\$3.json" ;;
   "issue list --state all --label user-report"*) cat "$T/gh/states.txt" ;;
   "api graphql"*) cat "$T/gh/dup.txt" ;;
   "project item-add"*) ;;
@@ -240,8 +239,6 @@ issues = [issue(10, ['type:bug', 'user-report']), issue(11, ['type:feature', 'us
           issue(12, ['type:bug', 'user-report'], ['It is still there.'] * 100 + ['**Why our checks missed it.** done']),
           issue(13, ['type:bug', 'user-report', 'status:triage'])]
 json.dump(issues, open(sys.argv[2] + '/why.json', 'w', encoding='utf-8'))
-for i in issues[0], issues[2]:
-    json.dump(i, open('%s/issue-%d.json' % (sys.argv[2], i['number']), 'w', encoding='utf-8'))
 EOF
 br whyp why-pending
 grep -qx "Waiting for the why-missed agent: 10" "$T/whyp.out" || fail "why-pending: $(out whyp)"

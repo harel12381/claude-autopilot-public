@@ -4,8 +4,8 @@
 #   - GNU stat (Linux, Git Bash on Windows), where `stat -f` prints a text on the file system: the
 #     lock's folder goes away while a waiting run asks for its time, and another run makes it again at
 #     once. The waiting run goes on, and holds the lock when it is free;
-#   - file_mtime gives the time of a file with GNU stat, BSD stat (macOS) and this computer's own; the
-#     time now for a file that is gone;
+#   - file_mtime gives the time of a file with GNU stat, BSD stat (macOS), GNU stat on a Mac and this
+#     computer's own; the time now for a file that is gone;
 #   - no other script chooses a form of stat by itself.
 #
 #   bash tests/dirlock-test.sh
@@ -14,6 +14,8 @@ set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+# shellcheck source=plugins/ap/lib/portable.sh
+source "$ROOT/plugins/ap/lib/portable.sh" # file_mtime
 fail() { echo "dirlock-test: $*" >&2; exit 1; }
 LOCK=$T/lock
 
@@ -43,7 +45,7 @@ chmod +x "$T/gnu/stat" "$T/bsd/stat"
 
 # As ap-check waits for the lock of the heavy steps.
 mkdir "$LOCK" && echo "$$ the first check" >"$LOCK/owner"
-PATH="$T/gnu:$PATH" bash -c 'set -euo pipefail
+OSTYPE=linux-gnu PATH="$T/gnu:$PATH" bash -c 'set -euo pipefail
   source "$1"
   dirlock_take "$2" "this check" 0 0.1 "waiting for"
   echo "holds it: $(cut -d" " -f2- "$2/owner")"' _ "$ROOT/plugins/ap/lib/dirlock.sh" "$LOCK" >"$T/out" 2>&1 &
@@ -55,20 +57,22 @@ mv "$LOCK" "$T/ended"
 wait "$waiter" || fail "a run that waits stopped when the lock was let go and taken again: $(cat "$T/out")"
 grep -qx "holds it: this check" "$T/out" || fail "the waiting run does not hold the lock: $(cat "$T/out")"
 
-mtime() { # a folder to put first on PATH, path: what file_mtime gives there
-  PATH="$1:$PATH" bash -c 'set -euo pipefail; source "$1"; file_mtime "$2"' _ "$ROOT/plugins/ap/lib/portable.sh" "$2"
+mtime() { # a system as in $OSTYPE, a folder to put first on PATH, path: what file_mtime gives there
+  OSTYPE=$1 PATH="$2:$PATH" bash -c 'set -euo pipefail; source "$1"; file_mtime "$2"' _ "$ROOT/plugins/ap/lib/portable.sh" "$3"
 }
 touch "$T/file"
-for kind in gnu bsd; do
-  [ "$(mtime "$T/$kind" "$T/file")" = $TIME ] || fail "$kind stat: a file's time is '$(mtime "$T/$kind" "$T/file")', not $TIME"
+for on in "linux-gnu gnu" "msys gnu" "darwin27 bsd" "darwin27 gnu" "$OSTYPE ."; do
+  read -r system kind <<<"$on"
+  if [ "$kind" != . ]; then
+    time=$(mtime "$system" "$T/$kind" "$T/file")
+    [ "$time" = $TIME ] || fail "$system, $kind stat: a file's time is '$time', not $TIME"
+  fi
+  gone=$(mtime "$system" "$T/$kind" "$T/gone")
+  [[ $gone =~ ^[0-9]+$ ]] && [ $((EPOCHSECONDS - gone)) -lt 60 ] || fail "$system, $kind stat: a file that is gone: '$gone', not the time now"
 done
 backdate "$T/file" 60
-age=$((EPOCHSECONDS - $(mtime "$T" "$T/file")))
+age=$((EPOCHSECONDS - $(file_mtime "$T/file")))
 [ $((age / 60)) = 60 ] || fail "this computer's stat: a file of 60 minutes ago is $age s old"
-for kind in gnu bsd .; do
-  gone=$(mtime "$T/$kind" "$T/gone")
-  [[ $gone =~ ^[0-9]+$ ]] && [ $((EPOCHSECONDS - gone)) -lt 60 ] || fail "$kind stat: a file that is gone: '$gone', not the time now"
-done
 
 stray=$(cd "$ROOT/plugins/ap" && grep -nE '(^|[^a-z_-])stat -' bin/* lib/*.sh | grep -vE '^lib/portable\.sh:|^[^:]+:[0-9]+: *#')
 [ -z "$stray" ] || fail "stat outside lib/portable.sh (file_mtime): $stray"

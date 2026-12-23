@@ -164,12 +164,10 @@ done
 source "$PLUGIN/lib/gh-list.sh" # GH_LIST_MAX
 raw=$(cd "$PLUGIN" && grep -nE '(^|[^a-z_-])gh_?( (-R|--repo)[ =][^ ]+)? [a-z]+ (item-)?list' bin/* lib/*.sh | grep -vE '^[^:]+:[0-9]+: *#|--head ')
 [ -z "$raw" ] || fail "a script reads a list without gh_list: $raw"
-for f in "$PLUGIN"/bin/* "$PLUGIN"/lib/*.sh; do
-  # A command over several lines is one line here.
-  raw=$(awk '{ more = sub(/\\$/, ""); printf "%s%s", $0, more ? "" : "\n" }' "$f" |
-    grep -E '^[^#]*(gh_list|list_) .*--json [A-Za-z,]*comments')
-  [ -z "$raw" ] || fail "${f#"$PLUGIN/"} reads comments without gh_json_list, so only the first 100: $raw"
-done
+# A command over several lines is one line here.
+raw=$(cd "$PLUGIN" && awk '{ more = sub(/\\$/, ""); l = l $0 }
+  !more { if (l ~ /^[^#]*(gh_list|list_) .*--json [A-Za-z,]*comments/) print FILENAME ": " l; l = "" }' bin/* lib/*.sh)
+[ -z "$raw" ] || fail "a script reads comments without gh_json_list, so only the first 100: $raw"
 for f in "$SKILLS"/*/SKILL.md "$PLUGIN"/briefs/*.md "$PLUGIN"/docs/*.md; do
   # Each command, from the word after `list` to its closing backtick, on one line.
   short=$(tr -s '\n ' '  ' <"$f" | awk -v whole="--limit $GH_LIST_MAX( |$)" '{

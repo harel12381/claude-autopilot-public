@@ -285,8 +285,7 @@ g -C "$M" push -q origin :refs/ap-claims/2 :refs/ap-claims/3 || fail "could not 
 # A long run: a list has only the first 100 comments of its issue, and the report needs the last ones.
 cat >"$T/gh/run_issues.json" <<EOF
 [{"number":15,"title":"[autopilot] Run of today","url":"https://x/15","body":"Run id: $run",
-  "comments":$(comments 115 '#5 merged in #20: a fix' | sed 's/]$//'),
-   {"body":"**Stop:** STOP AFTER 2"},{"body":"#6 merged in #21: the last one"}]}]
+  "comments":$(comments 117 '#5 merged in #20: a fix' '**Stop:** STOP AFTER 2' '#6 merged in #21: the last one')}]
 EOF
 status longrun --json
 is longrun "r['errors']" "[]"

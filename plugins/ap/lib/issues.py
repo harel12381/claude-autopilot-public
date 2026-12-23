@@ -174,14 +174,6 @@ def claim_who(c):
     return "%s on %s since %s UTC" % (c["user"], c["computer"], since)
 
 
-def forgotten(facts, stopped):
-    """{issue: why}: the issues in progress that nobody holds and no stop left in the middle, so no
-    run takes them."""
-    held = claims(facts)
-    return {i["number"]: "in progress, but nobody holds it; last change " + i["updatedAt"][:10]
-            for i in json_part(facts, "in_progress", []) if i["number"] not in held and i["number"] not in stopped}
-
-
 def held_elsewhere(facts):
     """{issue: why}: the issues someone else holds (another person, or this one on another computer)."""
     return {n: "held by " + claim_who(c) for n, c in claims(facts).items() if not c["mine"]}
@@ -193,11 +185,11 @@ def run_list(facts, limit, leave_out, numbers):
     ones left out that the list says, as (number, issue or None, why); and the ones a label or the
     label limit leaves out, which only the plan names, as (number, issue, why)."""
     issues = {i["number"]: i for i in json_part(facts, "issues", [])}
-    stopped = stopped_numbers(json_part(facts, "in_progress", []))
-    nobody = forgotten(facts, stopped)
+    in_progress = {i["number"]: i for i in json_part(facts, "in_progress", [])}
+    stopped = stopped_numbers(in_progress.values())
     approved = approved_lookbacks(json_part(facts, "lookback", []))
     elsewhere = taken_elsewhere(facts)
-    held = held_elsewhere(facts)
+    claimed, held = claims(facts), held_elsewhere(facts)
     others = " ".join(one(facts, "others").split())
     taken, left, quiet = [], [], []
 
@@ -219,13 +211,13 @@ def run_list(facts, limit, leave_out, numbers):
     first, lookback, rest = [], [], []
     for issue in sorted(issues.values(), key=order):
         n, names = issue["number"], labels(issue)
-        why = hold_why(names, leave_out)
-        holds = [x for x in names if x in LEAVE_OUT + leave_out and x != "status:in-progress"]
-        if n in stopped:
-            if holds:
-                if hold_why(holds, leave_out):
-                    quiet.append((n, issue, hold_why(holds, leave_out)))
-            elif n in held:
+        # In progress is looked at after the other labels: whoever works on it, they keep it out.
+        why = hold_why([x for x in names if x != "status:in-progress"], leave_out)
+        if why is not None:
+            if why:
+                quiet.append((n, issue, why))
+        elif n in stopped:
+            if n in held:
                 left.append((n, issue, "stopped in the middle, " + held[n]))
             elif others:
                 left.append((n, issue, "stopped in the middle, but another run goes on: %s" % others))
@@ -233,10 +225,11 @@ def run_list(facts, limit, leave_out, numbers):
                 left.append((n, issue, "stopped in the middle, not in the label limit"))
             else:
                 first.append((issue, "stopped in the middle"))
-        elif why is not None:
-            if n in nobody and not holds:
-                left.append((n, issue, nobody[n]))
-            elif why:
+        elif "status:in-progress" in names:
+            why = HOLD_WHY["status:in-progress"]
+            if n in in_progress and n not in claimed:
+                left.append((n, issue, "%s, but nobody holds it; last change %s" % (why, in_progress[n]["updatedAt"][:10])))
+            else:
                 quiet.append((n, issue, why))
         elif is_lookback(issue, approved) and not lookback_keeps(issue, limit):
             quiet.append((n, issue, "not in the label limit"))
