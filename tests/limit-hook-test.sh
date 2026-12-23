@@ -130,6 +130,7 @@ skill=$(<"$ROOT/plugins/ap/skills/run/SKILL.md")
 part=${skill#*"**After a usage limit"}
 [ "$part" != "$skill" ] || fail "the run skill has no part \"After a usage limit\""
 part=${part%%"## 2. "*}
+before "the run skill" "$part" "Claude Code itself" "A stop comes first" # its own wake gets the same steps
 before "the run skill" "$part" "knows nothing" "A stop comes first"
 before "the run skill" "$part" "A stop comes first" "ap-run alive"
 before "the run skill" "$part" "A stop comes first" "was cut off"

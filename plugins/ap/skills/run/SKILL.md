@@ -262,7 +262,8 @@ other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0
 run: you start nothing and stop nothing. When a usage limit stops you or a helper, a hook of the
 plugin (`ap-limit-hook`) waits for the limit's end and wakes you 5 minutes after it (later, when
 the server still refuses). Start no background command for this: one that ends during the limit
-does not wake you. When the hook wakes you:
+does not wake you. When the hook wakes you, or Claude Code itself does ("Your claude.ai usage limit
+has reset. Continue the task ..."):
 
 1. **This chat knows nothing of the run** (it began after a `/clear`), or the last step of the run
    is done: do nothing.
@@ -271,8 +272,8 @@ does not wake you. When the hook wakes you:
    say `up`? Then do that stop ("Stopping a run") before anything else. Each helper that the limit
    cut off gets the words of the stop, never "Go on". A stop that is not due yet (`STOP AFTER`,
    `STOP IN` with time left) goes on counting: start `stop-wait` again, and go on with 3.
-3. `ap-run alive <run id>`. When all goes on already (the app or the owner was first): do nothing
-   more.
+3. `ap-run alive <run id>`. When all goes on already (another wake or the owner was first): do
+   nothing more.
 4. Else go on now. Do not wait for a message from the owner. For each helper, reviewer or other
    agent that was cut off: "The helper was cut off" (step 4).
 5. What you had in the background may have ended with no notice: look at each one.
