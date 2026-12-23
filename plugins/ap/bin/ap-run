@@ -50,7 +50,7 @@
 #     folder git does not know: it fails.
 # When no other run goes on, `end` also removes the check worktrees (`check-*`, made by
 # ap-check-branch) that a stop or a closed session left; while another runs, they may be its own.
-# `end` also removes the run's own files. Its last line is "other runs: none", or
+# `end` also clears the run's stop-in time. Its last line is "other runs: none", or
 # "other runs: <ids>": then the manager leaves the project's shared previews running too.
 #
 # `cleanup` is how the manager runs hooks.cleanup: without --older-than the hook may stop every
@@ -65,9 +65,10 @@
 # issue-<s> (the issue open in ap-<s>, from `hold` until `free`: ap-check's log reads it, to tell
 # a check that ran while the same slot had another issue open), leftover-<s> (the folder an end
 # could not delete all of), stop-<id> (its stop-in time), session-<id> (the Claude session that
-# leads it, from `start`, `alive` or `hold`) and limit-<id> (the process that waits for the end of a
-# usage limit): both for ap-limit-hook, which wakes that session. `hold` and `end` take a lock
-# there, so a slot is never taken over while a run's end removes it.
+# leads it, from `start`, `alive` or `hold`) and limit-<id> (who waits for the end of a usage
+# limit): both for ap-limit-hook, which wakes that session. `end` leaves session-<id>, since the
+# manager's closing steps come after it. `hold` and `end` take a lock there, so a slot is never
+# taken over while a run's end removes it.
 set -euo pipefail
 LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
 # shellcheck source=plugins/ap/lib/require.sh
@@ -165,19 +166,22 @@ case "${1:-}" in
     fi
     while IFS= read -r f; do forget_run "${f##*/run-}"; done \
       < <(find "$DIR" -name 'run-*' -mmin +$((FRESH_MIN * 2)))
+    find "$DIR" -name 'session-*' -mmin +$((FRESH_MIN * 2)) -delete
     id="$(date +%Y%m%d-%H%M%S)-$$"
     date '+%F %T' >"$DIR/run-$id"
     keep_session "$id"
     echo "$id" ;;
   alive)
     [ $# = 2 ] || usage
-    alive "$2" ;;
+    alive "$2"
+    keep_session "$2" ;;
   hold)
     [ $# = 3 ] || [ $# = 4 ] || usage
     run=$2 s=$3 issue=${4:-}
     slot_name "$s" || usage
     case $issue in *[!0-9]*) usage ;; esac
     alive "$run"
+    keep_session "$run"
     locked "hold $run $s"
     # A folder that an `end` could not delete (see the top): it goes now, or no helper starts here.
     wt=$MAIN/.claude/worktrees/ap-$s mark=$DIR/leftover-$s

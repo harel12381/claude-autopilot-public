@@ -264,7 +264,8 @@ plugin (`ap-limit-hook`) waits for the limit's end and wakes you 5 minutes after
 background command for this: one that ends during the limit does not wake you. When the hook
 wakes you:
 
-- All goes on already (the app or the owner was first): do nothing.
+- All goes on already (the app or the owner was first), or the last step of the run is done: do
+  nothing.
 - Else go on now. Do not wait for a message from the owner. `ap-run alive <run id>`, and for each
   helper that was cut off: "The helper was cut off" (step 4).
 - What you had in the background may have ended with no notice. Look at each one, and at
@@ -472,7 +473,9 @@ runs. `ap-qa` waits by itself while a deploy holds the deploy lock.
 
 **The helper was cut off** (a usage limit, see the end of step 1; a crash; no report): when the
 session goes on, look at what it left (`git status`, `gh pr list --head <branch>`,
-`git log origin/<main>..origin/<branch> --oneline`), then start a fresh helper for the same issue. The brief already tells it to go on from the
+`git log origin/<main>..origin/<branch> --oneline`). A helper that only a usage limit stopped can
+go on where it was: `SendMessage` to it, `The usage limit is over. Go on.` When that fails, and
+after a crash: start a fresh helper for the same issue. The brief already tells it to go on from the
 branch.
 
 ## 4b. A parallel run (`X<N>`)

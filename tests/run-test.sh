@@ -20,7 +20,7 @@
 #   - preflight: its hook runs in the main checkout, and its lines and exit code come back;
 #   - with no hooks set, every step still works and says there is nothing to do;
 #   - the session that leads a run is written down by start, alive and hold, only inside Claude
-#     Code; end, and a start that finds a run not seen for a day, delete all of the run's files;
+#     Code; end deletes the run's other files, and start all those of a run not seen for a day;
 #   - the stop-in commands work through ap-run (tests/run-stop-test.sh tests them), and end
 #     clears the stop-in time.
 set -uo pipefail
@@ -124,13 +124,15 @@ CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out")
 [ "$(leader "$S")" = s1 ] || fail "start did not write down its session: '$(leader "$S")'"
 run alive "$S"; [ "$(leader "$S")" = s1 ] || fail "alive outside Claude Code changed the session: '$(leader "$S")'"
 CLAUDE_CODE_SESSION_ID=s2 run alive "$S"; [ "$(leader "$S")" = s2 ] || fail "alive did not write down the new session: '$(leader "$S")'"
+CLAUDE_CODE_SESSION_ID=s4 run cleanup "$S"; [ "$(leader "$S")" = s2 ] || fail "cleanup changed the session: '$(leader "$S")'"
 CLAUDE_CODE_SESSION_ID=s3 run hold "$S" 4; [ "$(leader "$S")" = s3 ] || fail "hold did not write down the new session: '$(leader "$S")'"
 run stop-in "$S" 30 && echo 1 >"$common/ap-autopilot/limit-$S"
-run end "$S"; [ -z "$(files "$S")" ] || fail "the end left files of its run: $(files "$S")"
+run end "$S"; [ "$(files "$S")" = "session-$S" ] || fail "the end did not leave just its session: $(files "$S")"
+backdate "$common/ap-autopilot/session-$S" $((25 * 60)); ended=$S
 CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out") && run stop-in "$S" 30
-backdate "$common/ap-autopilot/run-$S" $((25 * 60))
+for f in run session; do backdate "$common/ap-autopilot/$f-$S" $((25 * 60)); done
 run start && N=$(<"$T/out")
-[ -z "$(files "$S")" ] || fail "start left files of a run not seen for a day: $(files "$S")"
+[ -z "$(files "$S")$(files "$ended")" ] || fail "start left files of runs not seen for a day: $(files "$S") $(files "$ended")"
 run end "$N"
 
 # A run whose manager session was closed 13 hours ago does not go on; alive makes it go on.

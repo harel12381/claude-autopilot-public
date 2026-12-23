@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Tests ap-limit-hook, the plugin's StopFailure hook (hooks/hooks.json), with the JSON Claude Code
 # gives a hook on stdin, and lib/usage-limit.sh, which reads the limit's end from the message:
-#   - the end of the limit: am, pm, midnight, noon, no minutes, a 24-hour clock, tomorrow, a time
-#     that just passed (also over midnight), a day more than a day away, no time at all, and the
-#     server's own short limit;
+#   - the end of the limit: am, pm, midnight, noon, no minutes, a 24-hour clock, tomorrow, a
+#     session limit that just passed (also over midnight), a weekly one almost a day away, another
+#     day, no time at all, and the server's own short limits;
 #   - after the limit's end and the margin it exits 2, with the run's id and what to do on stderr;
-#   - it exits 0 at once, with no words: no run, a run of another session, a run that ended or was
-#     not seen for 12 hours, a limit that ends another day, an input it cannot read, a folder that
+#   - it does that also between `ap-run end` and the end of the session's closing steps;
+#   - it exits 0 at once, with no words: no run, a run of another session, a run not seen for 12
+#     hours, a limit that ends another day, an input it cannot read, a folder that
 #     is no git repository, and a bash older than 5 (where this computer has one);
-#   - of several at once (the manager and its helpers) one waits, and the others exit 0;
+#   - of several at once (the manager and its helpers) one waits, and the others exit 0: the one
+#     whose limit ends first, whichever came first; one that was killed is replaced;
 #   - the one that waits exits 0 when its run ends, or when another session leads the run;
+#   - a run that waits is not taken for one that was closed;
 #   - hooks/hooks.json is valid JSON and runs this script for a usage limit, in the background,
 #     with more time than the longest wait.
 #
@@ -43,13 +46,16 @@ left 11:00:00 "You've hit your Opus limit · resets 12:30pm" 5400
 left 07:00:00 "resets 08:09am" 4140
 left 15:00:00 "resets 15:45" 2700
 left 15:00:00 "resets at 3:45 PM." 2700
-left 02:50:40 "resets 2:50am" 0
-left 00:00:30 "resets 11:59pm" 0
-left 04:00:00 "resets 2:50am" 82200
+left 02:50:40 "You've hit your session limit · resets 2:50am" 0
+left 00:00:30 "You've hit your 5-hour limit · resets 11:59pm" 0
+left 00:10:00 "You've hit your weekly limit · resets 11:30pm" 84000
+left 04:00:00 "You've hit your Opus limit · resets 2:50am" 82200
 left 10:00:00 "You've hit your weekly limit · resets Dec 13 at 7pm (Asia/Jerusalem)" later
 left 10:00:00 "You've hit your weekly limit · resets Mon 12:00am" later
 left 10:00:00 "You've hit your session limit" 18000
 left 10:00:00 "API Error: Server is temporarily limiting requests (not your usage limit)" 0
+left 10:00:00 "API Error: Request rejected (429) · this may be a temporary capacity issue" 0
+left 10:00:00 "API Error: Rate limit reached" 0
 
 # --- The hook ---
 M=$T/main
@@ -88,7 +94,7 @@ silent "a run of another session" "$M" "$(input s2 "$over")"
 silent "a limit that ends another day" "$M" "$(input s1 "You've hit your weekly limit · resets Dec 13 at 7pm")"
 silent "an input it cannot read" "$M" "no json"
 silent "no git repository" "$T/other" "$(input s1 "$over")"
-backdate "$DIR/run-$A" $((13 * 60))
+backdate "$DIR/session-$A" $((13 * 60))
 silent "a run not seen for 13 hours" "$M" "$(input s1 "$over")"
 run s1 alive "$A"
 # shellcheck disable=SC2016 # the old bash fills it in
@@ -111,7 +117,8 @@ wait_in_background() { # number, input: runs the hook; its exit code in $T/rc-<n
   { rc=0; (cd "$M" && exec bash "$BIN/ap-limit-hook") <<<"$2" 2>"$T/err-$1" || rc=$?; echo $rc >"$T/rc-$1"; } &
 }
 ended() { [ "$(cat "$T"/rc-* 2>/dev/null | wc -l)" -eq "$1" ]; } # how many ended
-waiter() { cat "$DIR/limit-$1" 2>/dev/null; } # run id: the process that waits
+waiter() { cut -d' ' -f1 "$DIR/limit-$1" 2>/dev/null; } # run id: the process that waits
+waits_until() { cut -d' ' -f2 "$DIR/limit-$1" 2>/dev/null; } # run id: the limit's end it waits for
 waiter_runs() { local p; p=$(waiter "$1") && [ -n "$p" ] && pid_runs "$p"; }
 all_silent() { # what for
   [ "$(sort -u "$T"/rc-*)" = 0 ] || fail "$1: exit codes $(cat "$T"/rc-* | paste -sd' ' -)"
@@ -123,9 +130,37 @@ wait_until 60 ended 3 || fail "of 4 hooks at once, not 3 ended: $(ls "$T"/rc-* 2
 all_silent "the hooks that do not wait"
 waiter_runs "$A" || fail "no hook waits for the limit's end"
 WAITING+=("$(waiter "$A")")
+backdate "$DIR/run-$A" $((13 * 60))
+seen() { [ -z "$(find "$DIR/run-$A" -mmin +60)" ]; }
+wait_until 60 seen || fail "a run that waits for a limit's end counts as closed"
+
+# Limits that end at other times: the earliest end counts, whichever hook came first.
+first=$(waits_until "$A")
+wait_in_background 5 "$(input s1 "$(message 7200)" '"agent_id":"a2",')"
+wait_until 60 ended 4 || fail "a hook with a later end did not leave the wait to the first"
+[ "$(waits_until "$A")" = "$first" ] || fail "a later end took the place of an earlier one"
+wait_in_background 6 "$(input s1 "$(message 1800)" '"agent_id":"a3",')"
+wait_until 60 ended 5 || fail "the first hook still waits beside one with an earlier end"
+[ "$(waits_until "$A")" -lt "$first" ] && waiter_runs "$A" || fail "no hook waits for the earlier end"
+WAITING+=("$(waiter "$A")")
+all_silent "the hooks with a later end"
+# Two that write at the same moment: the one with the earlier end takes its place back.
+early=$(cat "$DIR/limit-$A")
+echo "$$ $((first + 7200))" >"$DIR/limit-$A"
+back() { [ "$(cat "$DIR/limit-$A")" = "$early" ]; }
+wait_until 60 back || fail "a later end that was written last kept the place: $(cat "$DIR/limit-$A")"
 run s1 end "$A" >/dev/null
-wait_until 60 ended 4 || fail "the hook still waits after its run ended"
+wait_until 60 ended 6 || fail "the hook still waits after its run ended"
 all_silent "the run ended while it waited"
+
+# The closing steps after `ap-run end`: the session still counts, and a hook that was killed is
+# replaced, also by one with a later end.
+rc=0; hook "$M" "$(input s1 "$over")" || rc=$?
+[ $rc = 2 ] || fail "a limit after ap-run end: exit $rc, not 2: $(cat "$T/err")"
+sleep 60 & dead=$!; kill $dead; wait $dead 2>/dev/null
+echo "$dead $((EPOCHSECONDS - 60))" >"$DIR/limit-$A"
+rc=0; hook "$M" "$(input s1 "$over")" || rc=$?
+[ $rc = 2 ] || fail "a hook that was killed was not replaced: exit $rc"
 
 rm -f "$T"/rc-* "$T"/err-*
 B=$(run s1 start)

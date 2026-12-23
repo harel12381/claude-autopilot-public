@@ -28,7 +28,6 @@ usage() {
 alive() { # run id: it goes on (an error when it was never started, or has ended)
   [ -f "$DIR/run-$1" ] || { echo "ap-run: no run $1 (start one with: ap-run start)" >&2; exit 1; }
   touch "$DIR/run-$1"
-  keep_session "$1"
 }
 going_on() { # run id: true while the run has not ended and was active in the last FRESH_MIN minutes
   [ -f "$DIR/run-$1" ] && [ -z "$(find "$DIR/run-$1" -mmin +"$FRESH_MIN")" ]
@@ -39,12 +38,12 @@ locked() { # what for: takes the lock until the script ends
 }
 stop_file() { echo "$DIR/stop-$1"; } # run id: its stop-in time (run-stop.sh)
 session_file() { echo "$DIR/session-$1"; } # run id: the Claude session that leads it
-limit_file() { echo "$DIR/limit-$1"; } # run id: the process that waits for a usage limit's end (ap-limit-hook)
+limit_file() { echo "$DIR/limit-$1"; } # run id: who waits for a usage limit's end (ap-limit-hook)
 keep_session() { # run id: the session of this command leads it now (none outside Claude Code: no change)
   [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || echo "$CLAUDE_CODE_SESSION_ID" >"$(session_file "$1")"
 }
-forget_run() { # run id: it is over, and its own files go
-  rm -f "$DIR/run-$1" "$(stop_file "$1")" "$(session_file "$1")" "$(limit_file "$1")"
+forget_run() { # run id: it is over. Its session stays: the closing steps come after `end`.
+  rm -f "$DIR/run-$1" "$(stop_file "$1")" "$(limit_file "$1")"
 }
 remote_branches() { # the branches on origin, as the last fetch left them, one per line
   git -C "$MAIN" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin | grep -vx HEAD || true
