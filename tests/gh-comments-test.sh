@@ -63,11 +63,12 @@ FAKE_FAILS=view list issue list --repo o/n --json number,comments
 FAKE_FAILS=list list issue list --repo o/n --json number,comments
 [ $rc = 1 ] && grep -q "HTTP 502" "$T/err" && [ ! -s "$T/out" ] || fail "gh failed for the list: exit $rc: $(cat "$T/out" "$T/err")"
 for args in "--json number,comments" "--repo o/n" "-R o/n --json number,comments"; do
-  list issue list $args
+  read -ra words <<<"$args"
+  list issue list "${words[@]}"
   [ $rc = 1 ] && grep -q "needs --repo <r> and --json <f>" "$T/err" && [ ! -s "$T/calls" ] || fail "$args: exit $rc: $(cat "$T/err" "$T/calls")"
 done
 
-echo '[{"number":2,"title":"a\nb {x}"},{"number":1,"title":"[y]"}]' >"$T/gh/list.json"
+printf '%s\n' '[{"number":2,"title":"a\nb {x}"},{"number":1,"title":"[y]"}]' >"$T/gh/list.json"
 list issue list --repo o/n --json number,title
 [ $rc = 0 ] && [ "$("$PY" -I -c 'import json, sys; print(json.load(sys.stdin) == json.load(open(sys.argv[1])))' "$T/gh/list.json" <"$T/out")" = True ] ||
   fail "a list with no comments: exit $rc: $(cat "$T/out" "$T/err")"
