@@ -50,7 +50,7 @@ grep -q 'bash clean.sh`' "$f" || fail "helper: the cleanup is not filled in"
 grep -q '[/\\]docs' "$f" || fail "helper: the docs folder is not filled in"
 grep -q '\\docs\|\\ap-autopilot' "$f" && fail "helper: a path with a \\: $(grep -m1 '\\docs\|\\ap-autopilot' "$f")"
 n=$(grep -n "^\*\*This project's own rules\*\*" "$f" | cut -d: -f1)
-[ -n "$n" ] && tail -n +"$n" "$f" | grep -q 'Run the tests with make' || fail "helper: the project's part is not after its line"
+[ -n "$n" ] && grep -q 'Run the tests with make' < <(tail -n +"$n" "$f") || fail "helper: the project's part is not after its line"
 
 write_config "$M" "{ $CONFIG, \"board\": { \"number\": 4, \"owner\": \"ada\" } }"
 run helper --run 11 --n 8 --slot 2 --worktree ap-2b --note "Only the README."; rc=$?
@@ -70,7 +70,7 @@ f=$B/helper-11-10.md
 [ $rc = 0 ] || fail "helper --here: exit $rc ($(cat "$T/err"))"
 left "$f" '<PR>'
 n=$(grep -n 'Run the tests with make' "$f" | cut -d: -f1)
-[ -n "$n" ] && tail -n +"$n" "$f" | grep -qF "$HERE_LINE" || fail "helper --here: no part for an owner who is here, after the project's"
+[ -n "$n" ] && grep -qF "$HERE_LINE" < <(tail -n +"$n" "$f") || fail "helper --here: no part for an owner who is here, after the project's"
 grep -qx 'Your slot is 1.' "$f" && [ "$(tail -1 "$f")" = "Only the README." ] || fail "helper --here: the options after it are lost"
 run planner --run 11 --n 7 --here; rc=$?
 [ $rc = 2 ] || fail "planner --here: exit $rc, not 2"

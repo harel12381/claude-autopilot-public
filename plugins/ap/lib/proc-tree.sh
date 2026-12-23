@@ -74,7 +74,6 @@ stop_tree() { # pid: stops it and every process under it, but the process that c
 # An error ends the script, so a rule that cannot be built never stops processes by a wrong one;
 # only inside Each-Oldest it does not, so that one process that cannot be stopped does not keep
 # the others running.
-# shellcheck disable=SC2016 # PowerShell's $ in single quotes
 PROC_TABLE_PS='
 $ErrorActionPreference = "Stop"
 $all = @{}
@@ -115,7 +114,6 @@ proc_ps() { # script: runs PROC_TABLE_PS and then script in PowerShell, and prin
 # other (an editor, a shell) is only named. One line each, the oldest first: "stopped <pid>
 # <name>" or "left <pid> <name>". Never the PowerShell that looks, or the processes it runs
 # under. Elsewhere nothing: a file in use can be deleted there.
-# shellcheck disable=SC2016 # PowerShell's $ in single quotes
 FOLDER_USERS_PS='
 if (-not ($env:FU_W -and $env:FU_M -and $env:FU_U -and $env:FU_TOOLS)) { throw "no folder" } # it would match every process
 $forms = @($env:FU_W, $env:FU_M, $env:FU_U) | ForEach-Object { [regex]::Escape($_) }
@@ -150,6 +148,7 @@ wait_shell_gone() { # shell, main, seconds: returns 0 once shell is gone while m
   # main's output open.
   while pid_runs "$1"; do
     pid_runs "$2" || return 1
+    # shellcheck disable=SC2217 # sleep reads nothing: this keeps it from holding main's input open
     sleep "$3" </dev/null >/dev/null 2>&1
   done
   pid_runs "$2" # it may have ended meanwhile

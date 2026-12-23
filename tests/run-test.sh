@@ -86,7 +86,7 @@ run hold "$A" 1b 49
 
 # The old run ends while the new one works in ap-2.
 g -C "$M" worktree add -q --detach "$M/.claude/worktrees/check-left" || exit 1
-: >"$T/calls" >"$T/trees"
+: >"$T/calls"; : >"$T/trees"
 run end "$A" || fail "end failed: $(cat "$T/err")"
 [ -d "$M/.claude/worktrees/check-left" ] || fail "the end of a run removed a check worktree while another run goes on"
 [ -d "$M/.claude/worktrees/ap-1" ] && fail "the end of a run did not remove its own worktree ap-1"
@@ -98,27 +98,27 @@ called "preview-slot ap-1 stop" && called "preview-slot ap-1 release" || fail "t
 grep -q "ap-2" "$T/calls" && fail "the end of a run touched the preview of ap-2, which a newer run holds"
 called "preview-slot main clear" && fail "the end of a run stopped every slot preview while another run goes on"
 called "agent-cleanup main --older-than 90" || fail "with another run going on, the cleanup was not --older-than 90: $(cat "$T/calls")"
-head -1 "$T/trees" | grep -qw "ap-1" || fail "the end removed ap-1 before it stopped the test runs: $(cat "$T/trees")"
-tail -1 "$T/out" | grep -qxF "other runs: $B" || fail "the end does not name the run that goes on: $(cat "$T/out")"
+grep -qw "ap-1" < <(head -1 "$T/trees") || fail "the end removed ap-1 before it stopped the test runs: $(cat "$T/trees")"
+grep -qxF "other runs: $B" < <(tail -1 "$T/out") || fail "the end does not name the run that goes on: $(cat "$T/out")"
 
 # The last run ends: a worktree with work not committed stays; then everything is cleaned up.
 run hold "$B" 3
 echo work >"$M/.claude/worktrees/ap-3/new.txt" && g -C "$M/.claude/worktrees/ap-3" add new.txt
-: >"$T/calls" >"$T/trees"
+: >"$T/calls"; : >"$T/trees"
 run end "$B" || fail "the end of the last run failed: $(cat "$T/err")"
 [ -d "$M/.claude/worktrees/check-left" ] && fail "the end of the last run kept the check worktree check-left"
-git -C "$M" worktree list | grep -q "/check-left " && fail "git still lists check-left after the end of the last run"
+grep -q "/check-left " < <(git -C "$M" worktree list) && fail "git still lists check-left after the end of the last run"
 grep -q "removed the check worktree check-left" "$T/out" || fail "the end does not say it removed check-left: $(cat "$T/out")"
 [ -d "$M/.claude/worktrees/ap-2" ] && fail "the last run's end did not remove ap-2"
 [ -f "$M/.claude/worktrees/ap-3/new.txt" ] || fail "a worktree with work not committed was removed"
 grep -q "kept the worktree ap-3: .*not committed" "$T/err" || fail "a kept worktree is not named with its reason: $(cat "$T/err")"
 called "preview-slot main clear" && called "agent-cleanup main" || fail "with no other run, the end did not clean up everything: $(cat "$T/calls")"
-head -1 "$T/trees" | grep -qw "ap-2" || fail "the last run's end removed ap-2 before it stopped the test runs: $(cat "$T/trees")"
+grep -qw "ap-2" < <(head -1 "$T/trees") || fail "the last run's end removed ap-2 before it stopped the test runs: $(cat "$T/trees")"
 grep -q "ap-[23]" "$T/calls" && fail "with no other run, the end stopped slot previews one by one as well as with clear"
-tail -1 "$T/out" | grep -qxF "other runs: none" || fail "the end does not say no other run goes on: $(cat "$T/out")"
+grep -qxF "other runs: none" < <(tail -1 "$T/out") || fail "the end does not say no other run goes on: $(cat "$T/out")"
 
 # The Claude session that leads a run, and the run's own files.
-files() { (cd "$common/ap-autopilot" && ls | grep -F -- "-$1" | paste -sd' ' -); } # run id
+files() { (cd "$common/ap-autopilot" && find . -name "*-$1*" | sed 's|^\./||' | sort | paste -sd' ' -); } # run id
 leader() { cat "$common/ap-autopilot/session-$1" 2>/dev/null; }
 CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out")
 [ "$(leader "$S")" = s1 ] || fail "start did not write down its session: '$(leader "$S")'"

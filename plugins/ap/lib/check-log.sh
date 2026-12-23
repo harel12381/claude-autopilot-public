@@ -39,6 +39,7 @@ check_log_line() { # fields 1 to 16: one line of the log
   echo "$*"
 }
 
+# shellcheck disable=SC2034 # the script that sources this file reads them
 check_log_run() { # tree checked, force (0|1), main branch: sets CHECK_LOG_RUN (fields 7 to 12),
   # CHECK_LOG_FLAGS (14) and CHECK_LOG_MORE (15 and 16)
   local commit tree branch dirty=0 kind batch=-
@@ -51,7 +52,7 @@ check_log_run() { # tree checked, force (0|1), main branch: sets CHECK_LOG_RUN (
       [[ ${AP_CHECK_BATCH:-} =~ ^[0-9]+$ ]] && batch=$AP_CHECK_BATCH ;;
     *) kind=$(check_log_kind "$branch" "$3") ;;
   esac
-  CHECK_LOG_RUN=("$kind" "$branch" "${commit:0:10}" $dirty "${ROOT##*/}" "$EPOCHSECONDS-$$")
+  CHECK_LOG_RUN=("$kind" "$branch" "${commit:0:10}" "$dirty" "${ROOT##*/}" "$EPOCHSECONDS-$$")
   CHECK_LOG_FLAGS=-
   [ "$2" = 0 ] || CHECK_LOG_FLAGS=force
   CHECK_LOG_MORE=("$batch" "$(check_log_others)")

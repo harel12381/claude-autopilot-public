@@ -101,7 +101,7 @@ unchanged() { # the main checkout stays on develop, clean, and the batch's workt
   [ "$(git -C "$M" branch --show-current)" = develop ] && [ -z "$(git -C "$M" status --short)" ] ||
     fail "$1: the main checkout changed: $(git -C "$M" status --short)"
   [ ! -e "$M/.claude/worktrees/check-batch-$RUN" ] || fail "$1: the batch's worktree is still there"
-  git -C "$M" worktree list | grep -q check-batch && fail "$1: git still lists the batch's worktree"
+  grep -q check-batch < <(git -C "$M" worktree list) && fail "$1: git still lists the batch's worktree"
   return 0
 }
 

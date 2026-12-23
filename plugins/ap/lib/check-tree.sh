@@ -35,6 +35,7 @@ check_tree_make() { # main checkout, folder, commit: a fresh worktree there, det
   git -C "$1" worktree add -q --detach "$2" "$3" || { echo "$me: could not make the worktree $2" >&2; return 1; }
 }
 
+# shellcheck disable=SC2034 # the script that sources this file reads it
 check_tree_run() { # folder, setup command (may be empty), check command, what is checked (for
   # its line): hooks.check_setup, then the check, in the folder. The check's exit code; 91 when
   # the setup failed, and then the check did not run (CHECK_TREE_SETUP_FAILED is 1 then, else 0:

@@ -271,7 +271,7 @@ limited() { # part, light|heavy, command: runs it in the part's dir; stopped wit
   # it started would outlive it by up to STEP_LIMIT_S.
   local job dog rc every=$((STEP_LIMIT_S < 5 ? STEP_LIMIT_S : 5))
   # The heavy lock is judged by its age: a run that holds it says at each step that it still runs.
-  [ $HELD = 0 ] || touch "$HEAVY" 2>/dev/null
+  [ "$HELD" = 0 ] || touch "$HEAVY" 2>/dev/null
   ( cd "$ROOT/${PART_DIR[$1]}" && AP_CHECK_PART=$1 AP_CHECK_STEP=$2 exec bash -c "$3" ) & job=$!
   echo "$job" >"$LOGS/$1-$2.step" # stopped by the main shell when this job is killed (stop_step)
   if [ "$STEP_LIMIT_S" -gt 0 ]; then
@@ -285,7 +285,7 @@ limited() { # part, light|heavy, command: runs it in the part's dir; stopped wit
     [ -f "$LOGS/$1-$2.hung" ] || kill "$dog" 2>/dev/null
     wait "$dog" 2>/dev/null
   fi
-  return $rc
+  return "$rc"
 }
 said_hung() { # part, light|heavy: true, and says so, when limited stopped these steps
   [ -f "$LOGS/$1-$2.hung" ] || return 1
@@ -299,7 +299,7 @@ try_step() { # part, light|heavy, command
   local try=$LOGS/$1-$2.try rc=0
   limited "$@" >"$try" 2>&1 || rc=1
   cat "$try" >>"$LOGS/$1.log"
-  [ $rc = 0 ] && return 0
+  [ "$rc" = 0 ] && return 0
   said_hung "$1" "$2" && return 2
   return 1
 }
@@ -308,7 +308,7 @@ step() { # part, light|heavy: those steps, then the retry when its rule says so
   local cmd how
   if [ "$2" = light ]; then cmd=${PART_LIGHT[$1]}; else cmd=${PART_HEAVY[$1]}; fi
   try_step "$1" "$2" "$cmd"; how=$?
-  [ $how = 1 ] && [ -n "${PART_WHEN[$1]}" ] && grep -qE -- "${PART_WHEN[$1]}" "$LOGS/$1-$2.try" || return $((how != 0))
+  [ "$how" = 1 ] && [ -n "${PART_WHEN[$1]}" ] && grep -qE -- "${PART_WHEN[$1]}" "$LOGS/$1-$2.try" || return $((how != 0))
   echo "$1: its $2 steps' log matches the retry rule: running its retry command instead."
   echo "--- the log matches the retry rule (${PART_WHEN[$1]}); its retry command instead:" >>"$LOGS/$1.log"
   echo retry >"$LOGS/$1.again"
@@ -326,10 +326,10 @@ retry_lock() { # part
   local t=$SECONDS said=0 o
   until o=$(dirlock_owner "$HEAVY"); [ "${o%% *}" = "$$" ] || dirlock_try "$HEAVY" "$ROOT (since $(date +%H:%M)) the retry of $1" "$HEAVY_AGE"; do
     o=$(dirlock_owner "$HEAVY")
-    if [ $said = 0 ] && [ -n "$o" ]; then echo "the retry of $1: waiting for the check that runs in ${o#* }"; said=1; fi
+    if [ "$said" = 0 ] && [ -n "$o" ]; then echo "the retry of $1: waiting for the check that runs in ${o#* }"; said=1; fi
     sleep 1
   done
-  waited_since "$1" $t " for the heavy lock"
+  waited_since "$1" "$t" " for the heavy lock"
 }
 
 keep_time() { # part, took|waited, seconds, what it says: in the part's line (.took) and its log line (.secs)
@@ -345,7 +345,7 @@ timed() { # part, light|heavy: runs the steps, and keeps how long they took
   local t=$SECONDS rc
   step "$1" "$2"; rc=$?
   keep_time "$1" took $((SECONDS - t)) "$2 steps $((SECONDS - t)) s"
-  return $rc
+  return "$rc"
 }
 
 light_job() { # part: its light steps (run in the background; the main shell holds its lock)

@@ -50,6 +50,7 @@ setting() { # variable, key: sets the variable to the value; 1 when it is not se
 
 MAIN=$(ap_main) || exit 2
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "ap-deploy: $PWD is not inside a git checkout" >&2; exit 2; }
+declare deploy main check # each gets its value from setting
 setting deploy deploy || { say "no deploy set in .claude/ap.json: nothing to deploy."; exit 0; }
 setting main main_branch || { echo "ap-deploy: no main_branch set in .claude/ap.json" >&2; exit 2; }
 

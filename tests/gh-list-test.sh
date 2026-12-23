@@ -53,7 +53,8 @@ list 99999
 grep -q "^the things: the list stops at $GH_LIST_MAX" "$T/err" && [[ $GH_LIST_CUT == "the list stops at $GH_LIST_MAX"* ]] ||
   fail "a list that was cut does not say so: $(cat "$T/err"), GH_LIST_CUT=$GH_LIST_CUT"
 for filter in "--search created:>=2026-01-01" "--label type:bug"; do
-  list 1200 $filter
+  read -r -a words <<<"$filter"
+  list 1200 "${words[@]}"
   [ $rc = 0 ] && [ "$(lines)" = 1000 ] || fail "$filter, cut: exit $rc, $(lines) lines"
   grep -q "^the things: the list stops at 1000" "$T/err" || fail "$filter, cut, does not say so: $(cat "$T/err")"
 done

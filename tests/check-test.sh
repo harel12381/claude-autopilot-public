@@ -25,7 +25,7 @@ source "$(dirname "$0")/check-fake.sh"
 # The list, and wrong arguments.
 (cd "$R" && ap-check --list) >"$T/list" 2>&1 || fail "--list failed: $(cat "$T/list")"
 for p in a b h m r; do grep -qE "^$p " "$T/list" || fail "--list does not name $p: $(cat "$T/list")"; done
-grep -E '^m ' "$T/list" | grep -q 'light first, then heavy' || fail "--list does not say m's light steps come first: $(cat "$T/list")"
+grep -qE '^m .*light first, then heavy' "$T/list" || fail "--list does not say m's light steps come first: $(cat "$T/list")"
 (cd "$R" && ap-check nope) >"$T/x" 2>&1; rc=$?
 [ $rc = 2 ] && grep -q "unknown part: nope" "$T/x" || fail "an unknown part: exit $rc, $(cat "$T/x")"
 cp "$R/.claude/ap.json" "$T/ap.json"

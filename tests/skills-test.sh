@@ -35,7 +35,8 @@
 #
 #   bash tests/skills-test.sh
 set -uo pipefail
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh" # ROOT, PY
 PLUGIN=$ROOT/plugins/ap
 SKILLS=$PLUGIN/skills
 FAILED=0
@@ -83,13 +84,14 @@ for s in status:ap-status plan:ap-list; do
 done
 
 # The run's list is built in one place: run's step 2 and plan both take it from ap-list.
-sed -n '/^## 2. The list/,/^## /p' "$SKILLS/run/SKILL.md" | grep -q '^ap-list ' ||
+grep -q '^ap-list ' < <(sed -n '/^## 2. The list/,/^## /p' "$SKILLS/run/SKILL.md") ||
   fail "run's step 2 does not build the list with ap-list"
 grep -q '^ap-list --json' "$SKILLS/plan/SKILL.md" || fail "plan does not build the list with ap-list --json"
 
 # The scheduled session runs the run's steps: schedule allows every tool of run, and ap-schedule.
 schedule_tools=$(tools "$SKILLS/schedule/SKILL.md") || fail "schedule has no allowed-tools line"
-for t in $(sed 's/^allowed-tools: //' <<<"$run_tools" | tr -d ','); do
+read -r -a run_list <<<"${run_tools#allowed-tools: }"
+for t in "${run_list[@]%,}"; do
   [[ " ${schedule_tools//,/} " == *" $t "* ]] || fail "schedule runs the run, but does not allow $t"
 done
 [[ $schedule_tools == *"Bash(ap-schedule:*)"* ]] || fail "schedule does not allow ap-schedule"
@@ -127,10 +129,10 @@ contract_briefs=$(sed -n '/^## The briefs/,/^## /p' "$ROOT/CONTRACT.md")
 for b in "$PLUGIN"/briefs/*.md; do
   name=$(basename "$b")
   # Two letters or more: one-letter words (<M>) are the agent's own, not the manager's.
-  for w in $(grep -oE '<[A-Z][A-Z_]+>' "$b" | sort -u); do
+  while read -r w; do
     grep -qF -- "\`$w\`" <<<"$contract_briefs" || fail "$name uses $w, which CONTRACT.md does not name"
-  done
-  if grep -n '<BOARD>' "$b" | grep -vqE '^[0-9]+:<BOARD>$'; then
+  done < <(grep -oE '<[A-Z][A-Z_]+>' "$b" | sort -u)
+  if grep -qvx '<BOARD>' < <(grep '<BOARD>' "$b"); then
     fail "$name has <BOARD> inside a line; it must stand alone on its own line"
   fi
   grep -q '#<LIST>' "$b" && fail "$name writes #<LIST>; <LIST> has its # already"
@@ -139,7 +141,7 @@ done
 # The settings: the top-level keys of the .claude/ap.json examples in CONTRACT.md and in setup.
 example_keys() { # file, heading: the top-level keys of the first ```json block after the heading
   sed -n "/^## $2/,\$p" "$1" | sed -n '/^```json/,/^```$/p' | sed '1d;/^```$/,$d' |
-    python -c 'import json, sys; print("\n".join(sorted(json.load(sys.stdin))))' 2>&1 ||
+    "$PY" -I -c 'import json, sys; print("\n".join(sorted(json.load(sys.stdin))))' 2>&1 ||
     echo "no JSON example after '$2' in $1"
 }
 contract_keys=$(example_keys "$ROOT/CONTRACT.md" "The project's settings")
@@ -147,16 +149,16 @@ setup_keys=$(example_keys "$SKILLS/setup/SKILL.md" "The project's settings")
 [ "$contract_keys" = "$setup_keys" ] ||
   fail "the keys of the ap.json examples in CONTRACT.md and setup differ: $(diff <(echo "$contract_keys") <(echo "$setup_keys") | grep -E '^[<>]' | tr '\n' ' ')"
 for k in merge_batch queue_per_slot hooks.preflight; do
-  sed -n '/^## 0\./,/^## /p' "$SKILLS/run/SKILL.md" | grep -q "^| \`$k\` |" || fail "run's settings table does not name $k"
+  grep -q "^| \`$k\` |" < <(sed -n '/^## 0\./,/^## /p' "$SKILLS/run/SKILL.md") || fail "run's settings table does not name $k"
 done
 
 # Every command of ap-run and ap-batch that run and the briefs name is one the script has (its
 # usage line).
 for script in ap-run ap-batch; do
   usage=$(cd "$ROOT" && bash "$PLUGIN/bin/$script" 2>&1 >/dev/null </dev/null | tr -d '\n' || true)
-  for c in $(cat "$SKILLS/run/SKILL.md" "$PLUGIN"/briefs/*.md | grep -oE "\`$script [a-z-]+" | cut -d' ' -f2 | sort -u); do
+  while read -r c; do
     [[ $usage =~ (^|[ |])$c( |$) ]] || fail "run or a brief names \`$script $c\`, which is not a command of $script ($usage)"
-  done
+  done < <(cat "$SKILLS/run/SKILL.md" "$PLUGIN"/briefs/*.md | grep -oE "\`$script [a-z-]+" | cut -d' ' -f2 | sort -u)
 done
 
 # A list from GitHub: gh stops at its --limit without a word.
@@ -188,8 +190,8 @@ for f in "$PLUGIN"/briefs/*.md "$SKILLS/run/SKILL.md" "$ROOT/CONTRACT.md"; do
   second=$(grep -nE 'QUEUE #|GO ON with|Your queue:|working #' "$f" | head -1)
   [ -z "$second" ] || fail "$(basename "$f") tells a helper to take a second issue: $second"
 done
-sed -n '/^\*\*A queue per slot\*\*/,/^\*\*Before each new helper/p' "$SKILLS/run/SKILL.md" | tr -s '\n ' '  ' |
-  grep -q 'always goes to a fresh helper' || fail "run's \"A queue per slot\" does not give a queued issue to a fresh helper"
+queue=$(sed -n '/^\*\*A queue per slot\*\*/,/^\*\*Before each new helper/p' "$SKILLS/run/SKILL.md" | tr -s '\n ' '  ')
+[[ $queue == *'always goes to a fresh helper'* ]] || fail "run's \"A queue per slot\" does not give a queued issue to a fresh helper"
 
 # The labels: CONTRACT.md's list (up to "The owner's name") and setup's table.
 contract_labels=$(sed -n '/^## The labels/,/^## /p' "$ROOT/CONTRACT.md" | tr '\n' ' ' |

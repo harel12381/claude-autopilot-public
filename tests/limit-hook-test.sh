@@ -97,7 +97,6 @@ silent "no git repository" "$T/other" "$(input s1 "$over")"
 backdate "$DIR/session-$A" $((13 * 60))
 silent "a run not seen for 13 hours" "$M" "$(input s1 "$over")"
 run s1 alive "$A"
-# shellcheck disable=SC2016 # the old bash fills it in
 if old=$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"' 2>/dev/null) && [ "$old" -lt 5 ]; then
   silent "bash $old" "$M" "$(input s1 "$over")" /bin/bash
 fi
@@ -124,7 +123,7 @@ all_silent() { # what for
 }
 wait_in_background 1 "$(input s1 "$hour")"
 for n in 2 3 4; do wait_in_background $n "$(input s1 "$hour" '"agent_id":"a1","agent_type":"helper",')"; done
-wait_until 60 ended 3 || fail "of 4 hooks at once, not 3 ended: $(ls "$T"/rc-* 2>/dev/null | wc -l)"
+wait_until 60 ended 3 || fail "of 4 hooks at once, not 3 ended: $(cat "$T"/rc-* 2>/dev/null | wc -l)"
 all_silent "the hooks that do not wait"
 waiter_runs "$A" || fail "no hook waits for the limit's end"
 WAITING+=("$(waiter "$A")")

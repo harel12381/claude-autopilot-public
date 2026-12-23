@@ -73,7 +73,7 @@ begin; echo 7 >"$T/deploy-rc"; deploy deploy-fails; rm "$T/deploy-rc"
 # The deploy lock: held during both deploys, gone after them, and two lines of times.
 [ "$(grep -c held "$T/deploy-lock" 2>/dev/null)" = 2 ] || fail "the deploy lock was not held during each deploy"
 [ -d "$COMMON/ap-deploy.lock" ] && fail "the deploy lock is still there after the deploys"
-grep -cE '^[0-9]+ [0-9]+$' "$COMMON/ap-deploy-times" | grep -qx 2 || fail "ap-deploy-times has not one line per deploy: $(cat "$COMMON/ap-deploy-times" 2>&1)"
+[ "$(grep -cE '^[0-9]+ [0-9]+$' "$COMMON/ap-deploy-times")" = 2 ] || fail "ap-deploy-times has not one line per deploy: $(cat "$COMMON/ap-deploy-times" 2>&1)"
 
 # Without check_parts: the check command; with neither: exit 2.
 base='"repo": "o/n", "owner": "O", "main_branch": "main"'

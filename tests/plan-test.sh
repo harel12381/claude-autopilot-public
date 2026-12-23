@@ -95,14 +95,14 @@ is all "p['helpers']" "[[5], [1, 2, 3], [4], [6], [7], [8], [17]]"
 is all "p['rounds']" "null"
 is all "p['cut']" "[]"
 is all "[(i.get('size'), i.get('area')) for i in p['order'][:2]]" '[[null, null], ["size:S", "area:x"]]'
-if grep -vE '^(issue|pr) list ' "$T/gh-calls" | grep -q .; then fail "it ran a gh call that is no list: $(cat "$T/gh-calls")"; fi
+if grep -qvE '^(issue|pr) list ' "$T/gh-calls"; then fail "it ran a gh call that is no list: $(cat "$T/gh-calls")"; fi
 
 plan parallel --json --leave-out hold --parallel 2
 is parallel "p['rounds']" "[[[5]], [[1, 2, 3], [6]], [[4], [7]], [[8], [17]]]"
 # Two parallel-safe issues of one area run together.
 plan safe --json --leave-out hold --parallel 3 --label type:bug
 is safe "$ORDER" "[5, 1, 2, 3, 4, 7, 8]"
-is safe "$WHY[:3]" '[[9, "waits for the owner"], [15, "waits for a phone check"], [6, "not in the label limit"]]'
+is safe "${WHY}[:3]" '[[9, "waits for the owner"], [15, "waits for a phone check"], [6, "not in the label limit"]]'
 is safe "p['rounds']" "[[[5]], [[1, 2, 3], [7], [8]], [[4]]]"
 is safe "p['label_limit']" '"type:bug"'
 

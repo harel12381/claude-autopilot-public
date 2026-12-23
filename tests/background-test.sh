@@ -28,12 +28,13 @@ time.sleep(120)
 EOF
 WIN=; command -v cygpath >/dev/null && WIN=1
 running() { # pids files: those of their pids that still run (one process list for all)
-  local list pid
+  local list pid pids
   # On Windows the Windows ids of every process, from Git Bash's own list (`ps -W`, its 4th column;
   # a status letter may come first), which is quick also on a busy computer.
   if [ -n "$WIN" ]; then list=$(ps -W | awk 'NR > 1 { if ($1 !~ /^[0-9]+$/) { $1 = ""; $0 = $0 } print $4 }')
   else list=$(ps -eo pid=,stat= | awk '$2 !~ /^Z/ { print $1 }'); fi # a zombie has ended
-  for pid in $(cat "$@"); do grep -qx " *$pid" <<<"$list" && echo "$pid"; done
+  read -r -d '' -a pids < <(cat "$@")
+  for pid in "${pids[@]}"; do grep -qx " *$pid" <<<"$list" && echo "$pid"; done
 }
 start() { # pids file, the stop: starts a tree through ap-background the way the stop needs
   # `; :` keeps bash from replacing itself with the script, so the shell is its parent.
@@ -64,7 +65,7 @@ for _ in $(seq 40); do
   sleep 0.5
 done
 if [ -n "$left" ]; then
-  fail "a tree still runs after its stop: $(echo $left)"
+  fail "a tree still runs after its stop: ${left//$'\n'/ }"
   for pid in $left; do if [ -n "$WIN" ]; then taskkill //F //T //PID "$pid" >/dev/null 2>&1; else kill -9 "$pid"; fi; done
 fi
 

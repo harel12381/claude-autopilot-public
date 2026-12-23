@@ -179,7 +179,7 @@ is limit "r['label_limit']" '"type:bug"'
 # kind; one that is not decided yet is an issue like the others.
 issues "${BASE[@]}" "$(issue 18 'Map bug' P1 type:bug area:b)" "$(issue 19 'Big' P3 type:bug area:a size:L)" \
   "$(issue 26 '[retro] Lessons' P2 type:chore area:tooling)" "$(issue 27 '[retro] Not yet' P2 type:chore area:tooling)"
-echo '[{"number":26,"comments":[{"body":"**Decided** (Dana)\n1. yes"}]},{"number":27,"comments":[]}]' \
+printf '%s\n' '[{"number":26,"comments":[{"body":"**Decided** (Dana)\n1. yes"}]},{"number":27,"comments":[]}]' \
   >"$T/gh/lookback.json"
 status kinds --json --label type:bug --label area:a,area:b --not size:L
 is kinds "$(numbers ready)" "[26, 2, 18, 1]"
@@ -240,7 +240,7 @@ is deploy "r['runs'][0]['next_deploy_after']" "3"
 is deploy "r['chat_language']" '"he"'
 
 # Plain text, and a list that fails: with no pull requests known, #17 is ready.
-FAKE_GH_FAIL=prs status text
+FAKE_GH_FAIL="prs" status text
 [ "$(cat "$T/text.rc")" = 0 ] || fail "text: exit $(cat "$T/text.rc"): $(cat "$T/text.err")"
 for words in "Run $run" "Stop: STOP IN 90, from 10:00, " "Merged 3, failed 1, waiting 1; next deploy after 3 more merges" \
   "Slot 1: fix/12-working, #12 Working" "Slot 1b: no worktree" "1 uncommitted" "Waiting for Dana (3):" "  #4 Ask later P0 (later)" \

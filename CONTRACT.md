@@ -31,7 +31,9 @@ plugins/ap/                       the plugin; ${CLAUDE_PLUGIN_ROOT} is this fold
 tests/                            the scripts' tests (bash tests/run.sh runs them all); fake-playwright/: a
                                   Playwright with no browser, for qa-test.sh; fake-gh-list.py: a
                                   `gh ... list` that cuts a list where gh does
-check.sh                          the repository's own check: every test, shellcheck when it is there
+check.sh                          the repository's own check: every test, and shellcheck. Without shellcheck
+                                  its last line says that it did NOT run
+.shellcheckrc                     the rules of shellcheck that are off for every script, each with the reason
 ```
 
 ## How a skill runs a script
