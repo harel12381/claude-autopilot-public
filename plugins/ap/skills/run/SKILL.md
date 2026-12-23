@@ -476,8 +476,8 @@ session goes on, look at what it left (`git status`, `gh pr list --head <branch>
 `git log origin/<main>..origin/<branch> --oneline`). An agent that only a usage limit stopped can go
 on where it was: `SendMessage` to it, `The usage limit is over. Go on. What you had in the
 background may have ended with no notice: look at it first.` When that fails, and after a crash:
-start a fresh helper for the same issue. The brief already tells it to go on from the
-branch.
+start a fresh agent of the same kind with the same brief (a reviewer for the same pull request, a
+helper for the same issue: its brief already tells it to go on from the branch).
 
 ## 4b. A parallel run (`X<N>`)
 

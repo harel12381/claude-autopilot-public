@@ -128,9 +128,9 @@ wait_until 60 ended 3 || fail "of 4 hooks at once, not 3 ended: $(ls "$T"/rc-* 2
 all_silent "the hooks that do not wait"
 waiter_runs "$A" || fail "no hook waits for the limit's end"
 WAITING+=("$(waiter "$A")")
-backdate "$DIR/run-$A" $((13 * 60))
-seen() { [ -z "$(find "$DIR/run-$A" -mmin +60)" ]; }
-wait_until 60 seen || fail "a run that waits for a limit's end counts as closed"
+for f in run session limit; do backdate "$DIR/$f-$A" $((13 * 60)); done
+seen() { [ -z "$(find "$DIR" -name "*-$A" -mmin +60)" ]; }
+wait_until 60 seen || fail "a run that waits for a limit's end counts as closed: $(find "$DIR" -name "*-$A" -mmin +60)"
 
 # Limits that end at other times: the earliest end counts, whichever hook came first.
 first=$(waits_until "$A")
@@ -167,17 +167,21 @@ run s2 alive "$B"
 wait_until 60 ended 1 || fail "the hook still waits after another session took the run"
 all_silent "another session took the run"
 
-# The program that starts the hook is stopped while the hook waits.
+# The program that starts the hook is stopped while the hook waits, and a new session's hook waits
+# for a later end: the old one, at its next look, leaves the place to it.
 input s2 "$hour" >"$T/input"
-bash -c 'cd "$1" && { bash "$2" <"$3" 2>"$4" & } && exec sleep 300' _ "$M" "$BIN/ap-limit-hook" "$T/input" "$T/err-1" &
+AP_LIMIT_STEP_S=3 bash -c 'cd "$1" && { bash "$2" <"$3" 2>"$4" & } && exec sleep 300' _ "$M" "$BIN/ap-limit-hook" "$T/input" "$T/err-1" &
 claude=$!
 WAITING+=("$claude")
 wait_until 60 waiter_runs "$B" || fail "no hook waits for the third run"
 left_over=$(waiter "$B")
 WAITING+=("$left_over")
 kill "$claude"; wait "$claude" 2>/dev/null
+newer="$$ $((EPOCHSECONDS + 9000))"
+echo "$newer" >"$DIR/limit-$B"
 gone() { ! pid_runs "$left_over"; }
 wait_until 60 gone || fail "the hook still waits after the program that started it is gone"
+[ "$(cat "$DIR/limit-$B")" = "$newer" ] || fail "a hook whose program is gone took the place of the new one"
 [ -z "$(cat "$T/err-1")" ] || fail "a hook whose program is gone says: $(cat "$T/err-1")"
 
 # --- hooks/hooks.json ---

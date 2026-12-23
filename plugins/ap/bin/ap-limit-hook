@@ -68,8 +68,9 @@ over=$((now + left)) wait_file=$(limit_file "$run")
 take_wait
 while [ "$EPOCHSECONDS" -lt $((over + MARGIN)) ]; do
   sleep "$STEP"
-  keeps_wait && leads && session_open || exit 0
-  touch -c "$DIR/run-$run" "$lead_file"
+  # keeps_wait last: a hook that ends must not take the place of another one.
+  leads && session_open && keeps_wait || exit 0
+  touch -c "$DIR/run-$run" "$lead_file" "$wait_file"
 done
 rm -f "$wait_file"
 printf 'The usage limit was over at %(%H:%M)T. You lead the run %s. ' "$over" "$run" >&2
