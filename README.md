@@ -120,8 +120,9 @@ own tests).
   `check_options` (`light_min_mb`, 3000; `step_limit_min`, 45: a step that runs longer is stopped).
 
 `ap-check --list` shows the parts and which passed; `ap-check web` checks one; `--force` checks
-again what passed; `ap-check --stats` sums up the log of every run. Exit 0 only when every part
-passed.
+again what passed; `ap-check --stats` sums up the log of every run. A part that fails prints the
+end of its log, and the path of all of it (`.git/ap-check-failed/`, the newest 20). Exit 0 only
+when every part passed.
 
 `ap-deploy` is how a run deploys: in the main checkout, on the main branch, clean and equal to
 origin, it runs the check, then the `deploy` command only when the check passed. The deploy

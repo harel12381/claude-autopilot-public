@@ -533,7 +533,8 @@ worktree (`ap-<s>`, or `ap-<s>b` of a queue) is not there yet (a new worktree wi
 caches takes space), `--min-free-gb 5` when it is already there. The project's part may set other numbers. Exit 3:
 start no new helper now. When none runs: step 1, "Exit 3 while no helper runs". When the cleanup
 prints that the disk or memory fell by a few GB since its last run, write that line on the run
-issue, and start no new helper until a helper ends.
+issue. Start no new helper until a helper ends only when memory fell, or when less than 30 GB of
+disk are free.
 Never run the cleanup without `--older-than` while a helper runs: it would stop that helper's
 test run.
 
@@ -547,6 +548,9 @@ the conflicts, runs the check again, pushes when the merge made a commit, merges
 Then check main (section 4, step 3, "Main after each merge"), and give the turn to the next one.
 Only one helper merges at a time, so every branch is checked on top of everything merged before
 it; `ap-git-sync merge` and `ap-check` refuse a branch that is behind main.
+A helper that reports `merge changed by hand` keeps the merge turn. Send the same reviewer only
+that merge commit and those files. `approve`: send `MERGE TURN` again. `changes`: as in section
+4c. It counts as a round of fixes.
 
 **Long check waits.** The project's check may run its heavy steps one at a time, so a helper's
 check can wait for another's. When a helper reports long waits, write them on the run issue.

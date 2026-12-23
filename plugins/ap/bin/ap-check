@@ -45,8 +45,10 @@
 # repository's common .git folder, with the checkout and the time it passed in (a skipped part
 # names them), so every worktree and ap-deploy see it. The same code is never
 # checked twice: after a squash merge, the files on the main branch have the same hash as on the
-# branch. A failing part prints the end of its log. Each part says how long it took, and how long
-# it waited for other runs. Every run adds one line per part to the log (lib/check-log.sh).
+# branch. A failing part prints the end of its log, and keeps all of it (with its last try's) in
+# ap-check-failed/<time>-<part>/ of the common .git folder, the newest 20 of them; it prints the
+# path. Each part says how long it took, and how long it waited for other runs. Every run adds one
+# line per part to the log of runs (lib/check-log.sh).
 #
 # Heavy and light steps. Parallel helpers each run this in their own worktree. The heavy steps
 # take a lock in the common .git folder, ap-check.lock: the heavy steps of one run at a time, the
@@ -139,6 +141,7 @@ fi
 
 COMMON=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
 CACHE=$COMMON/ap-check-cache
+FAILED_LOGS=$COMMON/ap-check-failed KEEP_LOGS=20 # the full logs of the parts that failed last
 HEAVY=$COMMON/ap-check.lock
 part_lock() { echo "$COMMON/ap-check-$1.lock"; }
 mkdir -p "$CACHE" || exit 2
@@ -457,6 +460,20 @@ unlock "$HEAVY"
 for p in "${HELD_PARTS[@]}"; do free_part "$p"; done
 HELD_PARTS=()
 
+keep_log() { # part that failed: copies its log and its steps' last tries to $FAILED_LOGS, and prints where
+  local f dir files=() old=("$FAILED_LOGS"/*/)
+  for f in "$LOGS/$1.log" "$LOGS/$1-light.try" "$LOGS/$1-heavy.try"; do [ ! -f "$f" ] || files+=("$f"); done
+  [ ${#files[@]} -gt 0 ] || return 0 # stopped before its first step
+  # The names start with the time, so the oldest come first. They go before the new one is made,
+  # so it is never one of them.
+  [ ${#old[@]} -lt $KEEP_LOGS ] || rm -rf "${old[@]:0:${#old[@]}-KEEP_LOGS+1}"
+  printf -v dir '%s/%(%Y%m%d-%H%M%S)T-%s' "$FAILED_LOGS" -1 "$1"
+  [ ! -e "$dir" ] || dir+=-$$ # another run's, in the same second
+  if mkdir -p "$dir" 2>/dev/null && cp "${files[@]}" "$dir" 2>/dev/null; then echo "$1: the full log: $dir"
+  else echo "$1: could not keep its full log ($dir)"
+  fi
+}
+
 # Each part's result, and its line in the log: every part asked for, those that passed before too.
 failed=() lines=
 printf -v now '%(%Y-%m-%dT%H:%M:%S%z)T' -1
@@ -474,7 +491,8 @@ for p in "${want[@]}"; do
         echo "$p: passed ($took)" ;;
       *) failed+=("$p")
         echo "$p: FAILED ($took). The end of its log:"
-        tail -40 "$LOGS/$p.log" 2>/dev/null | sed 's/^/  /' ;;
+        tail -40 "$LOGS/$p.log" 2>/dev/null | sed 's/^/  /'
+        keep_log "$p" ;;
     esac
   fi
   check_log_times "$LOGS/$p.secs"

@@ -86,7 +86,8 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
 - **The check** is `<CHECK>`, the project's only gate before a merge. Run it in the background
   (`run_in_background: true`) when it takes long, alone in its own command. Never merge when it
   fails: fix the cause, commit, push, and run it again. When it is `ap-check`, a failing part
-  prints the end of its log, and `ap-check <part>` checks that part alone while you fix it.
+  prints the end of its log and the path of its full log, and `ap-check <part>` checks that part
+  alone while you fix it.
 - **How to wait for a background command:** with the `Monitor` tool (an until-loop on the
   command's output file), never by ending your message. The end of your message is your last
   report: the manager reads it as your result. Your last message comes only with one of the
@@ -121,7 +122,9 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
     both sides meant), and run `<CHECK>` again, even when the merge brought nothing. When the
     merge made a commit ("Already up to date." means it did not): `ap-git-sync push` (in the
     foreground: it must pass). Then `ap-git-sync pushed`, the squash merge with
-    `ap-git-sync merge <PR>`, the closing comment, and close the issue.
+    `ap-git-sync merge <PR>`, the closing comment, and close the issue. When you changed code by
+    hand to solve a conflict, or to make the check pass after the merge: push, do not merge, and
+    report `ready #<PR>, merge changed by hand: <the files>`.
   - `REVIEW CHANGES`: read the reviewer's last comment on the PR. Fix each point, or answer on
     the PR why it is wrong. A fix is new code, and an unreviewed fix brings the next round's
     bugs: every new flag, branch, loop or wait in a fix gets its own test case, and before you
