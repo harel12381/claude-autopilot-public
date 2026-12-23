@@ -239,7 +239,7 @@ What only you can do:
 - After a limit that ends more than 24 hours later (its message names a day, as a weekly limit
   can), start the run again yourself: the hook does not wait that long.
 - On Windows, when Claude Code crashed or was killed during a limit: the hook cannot see that, so a
-  scheduled run says that another run goes on until the limit is over. `ap-run end <run>` ends it.
+  scheduled run is refused until 12 hours after the limit. `ap-run end <run>` ends the old run.
 
 ## Turning a part off
 

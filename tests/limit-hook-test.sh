@@ -125,7 +125,7 @@ before() { # what for, text, a, b: a is in the text, and stands before b
 }
 words=$(cat "$T/err")
 before "the words" "$words" "knows nothing" "go on now"
-before "the words" "$words" "stop from the owner" "go on now"
+before "the words" "$words" "stop from the owner" "If there is none, go on now" # the hook cannot see the chat
 skill=$(<"$ROOT/plugins/ap/skills/run/SKILL.md")
 part=${skill#*"**After a usage limit"}
 [ "$part" != "$skill" ] || fail "the run skill has no part \"After a usage limit\""
@@ -144,7 +144,7 @@ given=$((EPOCHSECONDS - 1860))
 echo "$given $((EPOCHSECONDS - 60))" >"$DIR/stop-$A" # its time came during the limit
 wakes "a run with a stop-in time that is up"
 before "the words, with the stop-in time up" "$(cat "$T/err")" "stop from the owner" "stop the run at once"
-printf -v since 'after the stop-in of %(%H:%M)T' "$given" # a stop sent after that one replaces it
+printf -v since 'If there is none after the stop-in of %(%H:%M)T' "$given" # a stop sent after that one replaces it
 before "the words, with the stop-in time up" "$(cat "$T/err")" "STOPNOW wins" "$since"
 grep -qF "go on now" "$T/err" && fail "with the stop-in time up, the words say to go on: $(cat "$T/err")"
 run s1 stop-clear "$A"

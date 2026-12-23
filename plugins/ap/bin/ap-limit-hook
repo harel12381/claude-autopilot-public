@@ -115,10 +115,10 @@ rm -f "$wait_file"
     "run issue. STOPNOW wins, else the newest counts."
   if [ "$(stop_left "$run")" = up ]; then
     read -r given _ <"$(stop_file "$run")"
-    printf 'There is none after the stop-in of %(%H:%M)T, and its time is up: ' "$given"
+    printf 'If there is none after the stop-in of %(%H:%M)T, its time is up: ' "$given"
     echo "stop the run at once (\"Stopping a run\" in the ap:run skill), and tell no helper to work on."
   else
-    echo "There is none: go on now, as \"After a usage limit\" (the end of section 1 of the ap:run skill) says, and do not" \
+    echo "If there is none, go on now, as \"After a usage limit\" (the end of section 1 of the ap:run skill) says, and do not" \
       "wait for the owner."
   fi
 } >&2
