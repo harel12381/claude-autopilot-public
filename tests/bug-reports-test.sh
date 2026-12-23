@@ -19,7 +19,8 @@
 #     not one waiting for triage); found leaves out the user's quote; why posts the comment, and
 #     status:triage when the agent did not find the bug;
 #   - sync marks a report whose issue was closed, and moves one whose issue was closed as a
-#     duplicate to the issue that stays open.
+#     duplicate to the issue that stays open;
+#   - a list that was cut is said, and what came of it is used.
 #
 #   bash tests/bug-reports-test.sh
 set -uo pipefail
@@ -32,7 +33,6 @@ fail() { echo "bug-reports-test: $*" >&2; FAILED=1; }
 R=$T/repo
 g init -q -b main "$R" && g -C "$R" commit -q --allow-empty -m init || exit 1
 OUT=$R/.ap-reports
-PY=$(command -v python3 || command -v python)
 
 # The fake reports hook: each report is $T/store/<id>/report.json, its state in .../state.
 mkdir -p "$T/store" "$T/bin" "$T/gh"
@@ -58,13 +58,17 @@ report() { # id, kind, text: a new report in the store, with a picture
 }
 state() { cat "$T/store/$1/state"; }
 
-# The fake gh: answers by the call's words; its answers after --jq, as gh prints them.
+# The fake gh: answers by the call's words; its answers after --jq, as gh prints them. A list first
+# says how long it is, as lib/gh-list.sh asks; it is as long as the --limit when $T/long is there.
 cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
+length=1
+[ ! -e "$T/long" ] || length=\$(sed -E 's/.*--limit ([0-9]+).*/\1/' <<<"\$*")
+[ "\$2" != list ] || echo "\$length"
 case "\$*" in
   "label list"*) echo "app,map" ;;
-  "issue list --state open --limit 1000"*) echo "#5 An open issue" ;;
+  "issue list --repo o/n --state open --json number,title "*) echo "#5 An open issue" ;;
   "issue create"*)
     n=\$(( \$(cat "$T/gh/next" 2>/dev/null || echo 100) + 1 )); echo \$n >"$T/gh/next"
     while [ \$# -gt 0 ]; do
@@ -81,8 +85,8 @@ case "\$*" in
   "issue view 7 --json state,labels"*) printf 'OPEN\n\n' ;;
   "issue view 22 --json number,state,stateReason,labels"*) echo "22 bug" ;;
   "issue view "*) cat "$T/gh/issue-\$3.json" ;;
-  "issue list --label user-report --state open"*) cat "$T/gh/why.json" ;;
-  "issue list --state all --label user-report"*) cat "$T/gh/states.txt" ;;
+  "issue list --repo o/n --label user-report --state open"*) cat "$T/gh/why.json" ;;
+  "issue list --repo o/n --state all --label user-report"*) cat "$T/gh/states.txt" ;;
   "api graphql"*) cat "$T/gh/dup.txt" ;;
   "project item-add"*) ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
@@ -259,6 +263,20 @@ br sync sync
 [ "$(rc sync)" = 0 ] || fail "sync: exit $(rc sync): $(out sync)"
 [ "$(state 7)" = fixed ] && grep -q "^fixed|20|" "$T/store/7/mark" || fail "sync did not mark report 7 fixed: $(cat "$T/store/7/mark")"
 [ "$(state 8)" = bug ] && grep -q "^bug|22|" "$T/store/8/mark" || fail "sync did not move report 8 to #22: $(cat "$T/store/8/mark")"
+
+# Lists that were cut: each is said, and the step goes on with what came.
+touch "$T/long"
+br longpending pending
+[ "$(rc longpending)" = 0 ] && grep -q "the open issues: the list stops at" "$T/longpending.out" ||
+  fail "pending with a list that was cut: exit $(rc longpending): $(out longpending)"
+grep -qx "#5 An open issue" "$OUT/open-issues.txt" || fail "pending with a list that was cut: the open issues are not saved"
+br longwhy why-pending
+[ "$(rc longwhy)" = 0 ] && grep -q "the open user-report issues: the list stops at" "$T/longwhy.out" &&
+  grep -q "^Waiting for the why-missed agent: 10" "$T/longwhy.out" ||
+  fail "why-pending with a list that was cut: exit $(rc longwhy): $(out longwhy)"
+br longsync sync
+[ "$(rc longsync)" = 0 ] && grep -q "the user-report issues: the list stops at" "$T/longsync.out" ||
+  fail "sync with a list that was cut: exit $(rc longsync): $(out longsync)"
 
 [ "$FAILED" = 0 ] && echo "bug-reports-test: every case passed"
 exit "$FAILED"

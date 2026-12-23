@@ -16,7 +16,8 @@
 # Each list comes from one `gh` call (open issues, the blocked ones with their comments, the
 # [retro] ones with their comments, open pull requests, run issues, issues opened, closed, pull
 # requests merged since), never one per issue. A
-# list that fails is named in the report ("Could not read"), and the rest still shows.
+# list that fails is named in the report ("Could not read"), and the rest still shows; so is one
+# that may have been cut ("Not complete", lib/gh-list.sh).
 # The runs, slots and stops are the files of ap-run (lib/run-dir.sh). lib/status.py builds the
 # report from what this script gathers, with lib/issues.py, which ap-list shares: "ready" is the
 # list a run would take, but for the stopped issues (under "in progress"). Exit 0: a report; 2: it
@@ -31,6 +32,8 @@ source "$LIB/config.sh" # ap_config, ap_python
 source "$LIB/run-dir.sh" # MAIN, DIR, going_on, stop_file, remote_branches
 # shellcheck source=plugins/ap/lib/run-stop.sh
 source "$LIB/run-stop.sh" # stop_left
+# shellcheck source=plugins/ap/lib/gh-list.sh
+source "$LIB/gh-list.sh" # gh_list
 
 usage() { echo "usage: ap-status [--json] [--since <date>] [--label <l>[,<l>...]]... [--not <l>]... [--max <n>]" >&2; exit 2; }
 report_args=() since=
@@ -66,14 +69,15 @@ dirty() { # worktree: how many files have changes not committed (no index lock: 
 with_colon() { sed -E 's/([+-][0-9]{2})([0-9]{2})$/\1:\2/'; } # +0200 -> +02:00, as GitHub reads it
 GH=() # the parts gh_part started, in their order
 gh_part() { # name, gh args...: starts one gh list in the background, as a part of the facts
-  # (gh_parts adds them); when gh fails, an error part. Each gh call takes a second or more, so
-  # they all run at once.
+  # (gh_parts adds them), with a "cut" part when it may not be all of it; when gh fails, an error
+  # part. Each gh call takes a second or more, so they all run at once.
   GH+=("$1")
-  { if gh "${@:2}" >"$FACTS.$1.out" 2>"$FACTS.$1.err"; then
-      { part "$1"; cat "$FACTS.$1.out"; echo; } >"$FACTS.$1"
-    else
-      { part error; echo "$1: $(head -1 "$FACTS.$1.err")"; } >"$FACTS.$1"
-    fi
+  { rc=0; gh_list "$@" >"$FACTS.$1.out" 2>"$FACTS.$1.err" || rc=$?
+    { case $rc in
+        0) part "$1"; cat "$FACTS.$1.out" ;;
+        3) part "$1"; cat "$FACTS.$1.out"; part cut; tail -1 "$FACTS.$1.err" ;;
+        *) part error; echo "$1: $(head -1 "$FACTS.$1.err")" ;;
+      esac; } >"$FACTS.$1"
     rm -f "$FACTS.$1.out" "$FACTS.$1.err"; } &
 }
 gh_parts() { # waits for the parts gh_part started and prints them, in their order
@@ -121,22 +125,19 @@ gh_parts() { # waits for the parts gh_part started and prints them, in their ord
   fi
   part since; echo "$since"
 
-  gh_part issues issue list --repo "$repo" --state open --limit 500 --json number,title,labels
-  gh_part blocked issue list --repo "$repo" --state open --label status:blocked --limit 100 \
-    --json number,body,comments
-  gh_part lookback issue list --repo "$repo" --state open --search "[retro] in:title" --limit 50 \
-    --json number,comments
-  gh_part prs pr list --repo "$repo" --state open --limit 100 \
+  gh_part issues issue list --repo "$repo" --state open --json number,title,labels
+  gh_part blocked issue list --repo "$repo" --state open --label status:blocked --json number,body,comments
+  gh_part lookback issue list --repo "$repo" --state open --search "[retro] in:title" --json number,comments
+  gh_part prs pr list --repo "$repo" --state open \
     --json number,title,headRefName,isDraft,reviewDecision,mergeable
   if [ -n "$oldest" ]; then
     gh_part run_issues issue list --repo "$repo" --state open --label tracking \
-      --search "[autopilot] in:title" --limit 10 --json number,title,url,body,comments
+      --search "[autopilot] in:title" --json number,title,url,body,comments
   fi
-  gh_part opened issue list --repo "$repo" --state all --search "created:>=$since" --limit 200 \
-    --json number
-  gh_part closed issue list --repo "$repo" --state closed --search "closed:>=$since" --limit 200 \
+  gh_part opened issue list --repo "$repo" --state all --search "created:>=$since" --json number
+  gh_part closed issue list --repo "$repo" --state closed --search "closed:>=$since" \
     --json number,title,labels,stateReason,closedByPullRequestsReferences
-  gh_part merged pr list --repo "$repo" --state merged --search "merged:>=$since" --limit 100 \
+  gh_part merged pr list --repo "$repo" --state merged --search "merged:>=$since" \
     --json number,headRefName,body
   gh_parts
 } >"$FACTS"

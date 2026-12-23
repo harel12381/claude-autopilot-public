@@ -33,6 +33,12 @@ def read_facts():
     return parts(sys.stdin.buffer.read().decode("utf-8", "replace"))
 
 
+def cut_lists(facts):
+    """The lists of GitHub that may have been cut, each in words ("issues: the list stops at 5000,
+    ...", lib/gh-list.sh)."""
+    return [line for line in "\n".join(facts.get("cut", [])).splitlines() if line.strip()]
+
+
 def one(facts, name, default=""):
     return facts.get(name, [default])[0]
 
@@ -180,6 +186,7 @@ def run_list(facts, limit, leave_out, numbers):
     elsewhere = taken_elsewhere(facts)
     held = held_elsewhere(facts)
     others = " ".join(one(facts, "others").split())
+    issues_cut = any(line.startswith("issues:") for line in cut_lists(facts))
     taken, left, quiet = [], [], []
 
     if numbers:  # only those, in that order: a named issue is taken even when it is in progress,
@@ -187,7 +194,7 @@ def run_list(facts, limit, leave_out, numbers):
         for n in numbers:
             issue = issues.get(n)
             if issue is None:
-                left.append((n, None, "not open"))
+                left.append((n, None, "not in the list, which was cut" if issues_cut else "not open"))
             elif n in held:
                 left.append((n, issue, held[n] + " (take it on purpose: ap-claim take --force %d)" % n))
             elif not keeps(issue, limit):

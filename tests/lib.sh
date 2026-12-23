@@ -6,6 +6,8 @@
 #   - backdate <file> <minutes>: sets the file's time that many minutes back, with GNU or BSD tools;
 #   - g: git with a user and plain line endings, for the throwaway repositories;
 #   - add_origin <checkout>: a throwaway bare repository as its origin, where ap-claim keeps claims;
+#   - PY: the Python 3 that runs here (on Windows, python3 can be a stub that only offers to install it);
+#   - long_list <n>: a list of n open issues as gh prints it, the newest (#n) first;
 #   - AP_CLAIM_USER and AP_CLAIM_COMPUTER: who the tests are, so ap-claim never asks gh.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -16,6 +18,18 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 AP_CLAIM_USER=tester AP_CLAIM
 source "$ROOT/plugins/ap/lib/wait.sh"
 # shellcheck source=plugins/ap/lib/proc-tree.sh
 source "$ROOT/plugins/ap/lib/proc-tree.sh"
+
+PY=
+for p in python3 python; do
+  if "$p" -c 'import sys' >/dev/null 2>&1; then PY=$p; break; fi
+done
+[ -n "$PY" ] || { echo "tests: they need Python 3 (python3 or python), and neither runs here" >&2; exit 2; }
+
+long_list() { # n: every field a list of the scripts asks for that the reader cannot do without
+  "$PY" -I -c 'import json, sys
+print(json.dumps([{"number": n, "title": "Issue %d" % n, "labels": [], "comments": [], "headRefName": "x"}
+                  for n in range(int(sys.argv[1]), 0, -1)]))' "$1"
+}
 
 backdate() { # file, minutes ago
   local t=$((EPOCHSECONDS - $2 * 60))

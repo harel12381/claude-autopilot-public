@@ -33,6 +33,8 @@ LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
 source "$LIB/require.sh"
 # shellcheck source=plugins/ap/lib/hooks.sh
 source "$LIB/hooks.sh" # ap_config, hook_cmd, hook_run
+# shellcheck source=plugins/ap/lib/gh-list.sh
+source "$LIB/gh-list.sh" # gh_list: 3 is a list that was cut, told, and used as it came
 
 usage() { sed -n '/^#   ap-bug-reports/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 setting() { # key [default]: prints it; the settings cannot be read: the script ends
@@ -95,7 +97,8 @@ on_board() { # url
   gh project item-add "$board_number" --owner "$board_owner" --url "$1" >/dev/null || echo "Not on the board: $1" >&2
 }
 area_labels() { # the repository's area labels, without "area:", by commas
-  gh label list --repo "$repo" --limit 200 --json name --jq '[.[].name | select(startswith("area:")) | ltrimstr("area:")] | join(",")'
+  gh_list "ap-bug-reports: the labels" label list --repo "$repo" --json name \
+    --jq '[.[].name | select(startswith("area:")) | ltrimstr("area:")] | join(",")' || [ $? = 3 ]
 }
 
 # Each user-report issue as "<number> <the state its report gets>": closed with the label
@@ -129,7 +132,8 @@ case $1 in
     [ $# = 1 ] || usage
     ids=$(new_ids)
     mkdir -p "$OUT"
-    gh_ issue list --state open --limit 1000 --json number,title --jq '.[] | "#\(.number) \(.title)"' >"$OUT/open-issues.txt" ||
+    gh_list "ap-bug-reports: the open issues" issue list --repo "$repo" --state open --json number,title \
+      --jq '.[] | "#\(.number) \(.title)"' >"$OUT/open-issues.txt" || [ $? = 3 ] ||
       { echo "ap-bug-reports: gh could not list the open issues" >&2; exit 1; }
     for id in $ids; do
       # Only those not saved here yet: their files can be megabytes.
@@ -207,7 +211,8 @@ case $1 in
     ;;
   why-pending)
     [ $# = 1 ] || usage
-    json=$(gh_ issue list --label user-report --state open --limit 200 --json number,state,labels,body,comments)
+    json=$(gh_list "ap-bug-reports: the open user-report issues" issue list --repo "$repo" --label user-report \
+      --state open --json number,state,labels,body,comments) || [ $? = 3 ]
     pending=$(py why-pending <<<"$json")
     echo "Waiting for the why-missed agent: ${pending:-none}"
     ;;
@@ -251,7 +256,8 @@ case $1 in
   sync)
     [ $# = 1 ] || usage
     declare -A issue_state=() duplicate=() seen=()
-    states=$(gh_ issue list --state all --label user-report --limit 1000 --json number,state,stateReason,labels --jq "$ISSUE_STATES")
+    states=$(gh_list "ap-bug-reports: the user-report issues" issue list --repo "$repo" --state all --label user-report \
+      --json number,state,stateReason,labels --jq "$ISSUE_STATES") || [ $? = 3 ]
     while read -r num state; do [ -z "$num" ] || issue_state[$num]=$state; done <<<"$states"
     filed=$(reports filed) || { echo "ap-bug-reports: the reports hook could not list the filed reports" >&2; exit 1; }
     while read -r id issue state; do

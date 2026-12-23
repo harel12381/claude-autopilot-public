@@ -2,9 +2,10 @@
 # on stdin (parts "@@ issues", "@@ stopped", "@@ lookback", "@@ prs", "@@ branches", "@@ others",
 # see bin/ap-list) and prints the list of run_list (lib/issues.py): one line per issue in the
 # order the run takes them (a group of small issues says which issues go with it), then a "left
-# out:" line for each issue it leaves out that the owner would miss, then the label limit. With --json, the plan of the run instead (for /ap:plan): the same
-# issues with their helpers, which could run at the same time, what starts before a stop, and
-# every issue left out with why. Exit codes as config.sh's reader: 10 a list, 12 an error (said
+# out:" line for each issue it leaves out that the owner would miss, then a "not complete:" line for
+# each list that may have been cut, then the label limit. With --json, the plan of the run instead
+# (for /ap:plan): the same issues with their helpers, which could run at the same time, what starts
+# before a stop, every issue left out with why, and the lists that may have been cut. Exit codes as config.sh's reader: 10 a list, 12 an error (said
 # on stdout).
 #
 #   python -I -c "<issues.py><this file>" [--label L]... [--not L]... [--leave-out L]... [--json]
@@ -90,17 +91,17 @@ def numbers_of(helpers):
     return [[i["number"] for i in h] for h in helpers]
 
 
-def plan(taken, left, quiet, limit, opts):
+def plan(taken, left, quiet, cut, limit, opts):
     """The plan of the run: its list, its helpers, the rounds (with --parallel above 1), what
-    starts before --stop-after, what may start in the second half of --stop-in, and every issue
-    left out with why."""
+    starts before --stop-after, what may start in the second half of --stop-in, every issue left
+    out with why, and the lists that may have been cut."""
     items = [plan_item(issue, mark) for issue, mark in taken]
     helpers = small_groups(items)
     slots = opts.get("--parallel") or 1
     rounds = rounds_of(helpers, slots) if slots > 1 else [[h] for h in helpers]
     out = {"order": items, "helpers": numbers_of(helpers), "parallel": slots,
            "rounds": [numbers_of(r) for r in rounds] if slots > 1 else None,
-           "stop_after": None, "stop_in": None, "label_limit": limit_text(limit) or None,
+           "stop_after": None, "stop_in": None, "label_limit": limit_text(limit) or None, "cut": cut,
            "left_out": [{"number": n, "title": i.get("title") if i else None,
                          "priority": priority(i) if i else None, "why": why}
                         for n, i, why in left + sorted(quiet, key=lambda q: order(q[1]))]}
@@ -134,7 +135,7 @@ def line(issue, mark=""):
     return " ".join(words)
 
 
-def text(taken, left, limit):
+def text(taken, left, cut, limit):
     """The list as the run reads it: a group of small issues says which issues go with it."""
     helpers = numbers_of(small_groups([plan_item(issue, mark) for issue, mark in taken]))
     helper_of = {n: h for h in helpers for n in h}
@@ -144,6 +145,7 @@ def text(taken, left, limit):
         group = "one helper with " + " ".join("#%d" % n for n in others) if others else ""
         out.append(line(issue, ", ".join(x for x in (mark, group) if x)))
     out = (out or ["no issue to take"]) + ["left out: #%d (%s)" % (n, why) for n, _, why in left]
+    out += ["not complete: " + words for words in cut]
     if limit_text(limit):
         out.append("label limit: " + limit_text(limit))
     return "\n".join(out)
@@ -162,11 +164,13 @@ def main():
             skip = True
         elif a != "--json":
             numbers.append(int(a))
-    taken, left, quiet = run_list(read_facts(), limit, leave_out, numbers)
+    facts = read_facts()
+    taken, left, quiet = run_list(facts, limit, leave_out, numbers)
+    cut = cut_lists(facts)
     if "--json" in args:
-        result = json.dumps(plan(taken, left, quiet, limit, opts), ensure_ascii=False, indent=1)
+        result = json.dumps(plan(taken, left, quiet, cut, limit, opts), ensure_ascii=False, indent=1)
     else:
-        result = text(taken, left, limit)
+        result = text(taken, left, cut, limit)
     sys.stdout.buffer.write((result + "\n").encode("utf-8"))
     sys.exit(10)
 

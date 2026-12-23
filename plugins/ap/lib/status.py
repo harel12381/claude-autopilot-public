@@ -255,7 +255,7 @@ def build(facts, max_items, limit):
         "groups": cut, "later": later, "old_claims": old_claims,
         "since": {"from": one(facts, "since").strip(), "opened": opened, "solved": solved,
                   "duplicates": duplicates, "not_planned": not_planned},
-        "errors": [e.strip() for e in facts.get("error", []) if e.strip()],
+        "errors": [e.strip() for e in facts.get("error", []) if e.strip()], "cut": cut_lists(facts),
     }
 
 
@@ -360,6 +360,8 @@ def text(report):
         out.append("Closed as duplicates: " + " ".join("#%d" % n for n in s["duplicates"]))
     for e in report["errors"]:
         out.append("Could not read: " + e)
+    for words in report["cut"]:
+        out.append("Not complete: " + words)
     return "\n".join(out)
 
 

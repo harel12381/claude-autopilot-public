@@ -11,7 +11,7 @@
 #   - --stop-after (a group never gets more issues than are left) and --stop-in (size:S after half);
 #   - named issues: their order, one in progress or waiting is taken with its mark, a closed one
 #     is left out;
-#   - the lines say the group; a bad number: exit 2; it only reads (every gh call is a list).
+#   - a list that was cut is in `cut`; the lines say the group; a bad number: exit 2; it only reads (every gh call is a list).
 #
 #   bash tests/plan-test.sh
 set -uo pipefail
@@ -31,11 +31,12 @@ cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
 case "\$*" in
-  *"--label status:in-progress"*|*"[retro] in:title"*) echo '[]' ;;
-  "issue list"*) cat "$T/issues.json" ;;
-  "pr list"*) echo '[]' ;;
+  *"--label status:in-progress"*|*"[retro] in:title"*) f=none ;;
+  "issue list"*) f=issues ;;
+  "pr list"*) f=none ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
+exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/\$f.json" "\$@"
 EOF
 chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH"
@@ -96,6 +97,7 @@ is all "$ORDER" "[5, 1, 2, 3, 4, 6, 7, 8, 17]"
 is all "$WHY" '[[9, "waits for the owner"], [15, "waits for a phone check"], [10, "blocked"], [13, "in progress"], [12, "later"], [16, "has hold"], [11, "an inbox note"]]'
 is all "p['helpers']" "[[5], [1, 2, 3], [4], [6], [7], [8], [17]]"
 is all "p['rounds']" "null"
+is all "p['cut']" "[]"
 is all "[(i.get('size'), i.get('area')) for i in p['order'][:2]]" '[[null, null], ["size:S", "area:x"]]'
 if grep -vE '^(issue|pr) list ' "$T/gh-calls" | grep -q .; then fail "it ran a gh call that is no list: $(cat "$T/gh-calls")"; fi
 

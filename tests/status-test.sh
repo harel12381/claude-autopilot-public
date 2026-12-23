@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests ap-status in a throwaway repository, with a fake `gh` (first on PATH) that answers each
-# list from a file of the test and writes down how it was called:
+# list from a file of the test, cut where gh cuts it (fake-gh-list.py), and writes down how it was
+# called:
 #   - the groups of the open issues and their order: waiting for the owner first (the skipped ones,
 #     status:later, last), a phone check only when an issue has that label, in progress (with the
 #     slot or the pull request), blocked (with why), ready in the run's order (P0 to P3, then no
@@ -15,6 +16,7 @@
 #   - no run at all, and a project with none of the optional settings: no run part, "since" is
 #     24 hours ago, no run issue list, and no phone group;
 #   - one gh call per kind of list; a list that fails is named, and the rest still shows;
+#   - many open issues: all of them are counted; a list that is longer than gh gives is named;
 #   - it changes nothing: the checkouts and the runs' files are as before;
 #   - the claims (ap-claim): an issue someone else holds is in progress with its holder, and a
 #     claim 7 days old is in old_claims; claims that cannot be read are an error line;
@@ -50,7 +52,7 @@ case "\$*" in
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
 [ "\${FAKE_GH_FAIL:-}" != "\$f" ] || { echo "HTTP 502: bad gateway" >&2; exit 1; }
-cat "$T/gh/\$f.json" 2>/dev/null || echo '[]'
+exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/gh/\$f.json" "\$@"
 EOF
 chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH"
@@ -286,6 +288,23 @@ g -C "$M" push -q origin :refs/ap-claims/2 :refs/ap-claims/3 || fail "could not 
 (cd "$M" && ap-run end "$run" >/dev/null 2>&1)
 status ended
 grep -qx "No run goes on." "$T/ended.out" || fail "after the end: $(cat "$T/ended.out")"
+
+# Many open issues are all counted, and nothing is said; each list longer than gh_list asks for is
+# named, and what came of it still shows.
+ALL="sum(g['total'] for g in r['groups'].values())"
+long_list 616 >"$T/gh/issues.json"
+status many --json
+is many "$ALL" "616"
+is many "r['cut']" "[]"
+long_list 5001 | tee "$T/gh/issues.json" >"$T/gh/opened.json"
+status cut --json
+is cut "$ALL" "5000"
+is cut "len(r['since']['opened'])" "1000"
+is cut "[c.split(',')[0] for c in r['cut']]" '["issues: the list stops at 5000", "opened: the list stops at 1000"]'
+is cut "r['errors']" "[]"
+status cut-text
+grep -q "^Not complete: issues: the list stops at 5000" "$T/cut-text.out" ||
+  fail "a list that was cut, and nothing says so: $(cut -c1-200 "$T/cut-text.out")"
 
 # No settings: exit 2, and it says what to run.
 rm "$M/.claude/ap.json"

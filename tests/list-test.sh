@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests ap-list, the run's list of issues, with a fake `gh` (first on PATH) that answers each list
-# from a file of the test:
+# from a file of the test, and cuts it where gh does (fake-gh-list.py):
 #   - the order: the issues a stop left in the middle first, then the approved look-back issues,
 #     then P0 to P3 (the lower number first); the labels a run leaves out stay out, and so do the
 #     ones given with --leave-out;
@@ -16,7 +16,10 @@
 #   - an issue someone else holds (ap-claim; the same person on another computer too) is left
 #     out and said, named or stopped too; one held on this computer is taken; claims that cannot
 #     be read stop the list (exit 2);
-#   - a list that gh cannot give: exit 2, with gh's words.
+#   - a list that gh cannot give: exit 2, with gh's words;
+#   - many open issues: all of them are read, also the oldest; each list that is longer than gh
+#     gives is named in a "not complete:" line, and a named issue that is not in it is not said to
+#     be closed.
 #
 #   bash tests/list-test.sh
 set -uo pipefail
@@ -43,7 +46,7 @@ case "\$*" in
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
 [ "\${FAKE_GH_FAIL:-}" != "\$f" ] || { echo "HTTP 502: bad gateway" >&2; exit 1; }
-cat "$T/gh/\$f.json" 2>/dev/null || echo '[]'
+exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/gh/\$f.json" "\$@"
 EOF
 chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH"
@@ -178,6 +181,26 @@ list word nothing
 FAKE_GH_FAIL=lookback list nogh
 [ "$(cat "$T/nogh.rc")" = 2 ] && grep -q "HTTP 502" "$T/nogh.err" ||
   fail "gh failed: exit $(cat "$T/nogh.rc"): $(cat "$T/nogh.err")"
+
+# More open issues than gh_list asks for: the list says that it was cut.
+long_list 5001 >"$T/gh/issues.json"
+takes cut-issues 1 7 -- 7
+says cut-issues "left out: #1 (not in the list, which was cut)"
+says cut-issues "not complete: issues: the list stops at 5000"
+# Many, but not that many: the oldest one is there, and nothing is said.
+long_list 616 >"$T/gh/issues.json"
+list many
+[ "$(wc -w <"$T/many.nums" | tr -d ' ')" = 616 ] || fail "616 open issues: it lists $(wc -w <"$T/many.nums")"
+takes oldest 1 -- 1
+grep "not complete" "$T/many.out" "$T/oldest.out" && fail "616 open issues: a whole list is said to be cut"
+# Each other list that was cut is named, alone.
+for f in stopped lookback prs; do
+  long_list 5001 >"$T/gh/$f.json"
+  takes "cut-$f" 99 -- 99
+  [[ "$(grep "^not complete:" "$T/cut-$f.out")" == "not complete: $f: the list stops at "* ]] ||
+    fail "cut-$f: not one line that names $f: $(cat "$T/cut-$f.out")"
+  rm "$T/gh/$f.json"
+done
 
 [ "$FAILED" = 0 ] && echo "ap-list: ok"
 exit "$FAILED"
