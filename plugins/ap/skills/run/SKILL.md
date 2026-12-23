@@ -176,7 +176,7 @@ the owner's message at once, even while a helper works.
   `up` (stop at once), `again` (it waited its longest, 100 minutes: run it again, the same way) or
   `cancelled` (nothing to do). Before you start each helper, and whenever you are woken:
   `ap-run stop-left <run id>`. It prints `up` (stop at once: the wait may have been lost with a
-  session) or `<L> of <X>` minutes left. When L is X/2 or less, start no helper on an issue that
+  session, or have ended during a usage limit) or `<L> of <X>` minutes left. When L is X/2 or less, start no helper on an issue that
   is `size:M` or `size:L`, or has no `size:*` label: take the next `size:S` issue in the list, or
   none.
 - **`STOP AFTER <N>`** (the one rule for it; the other texts point here): the issues that run at
@@ -267,12 +267,12 @@ wakes you:
 - All goes on already (the app or the owner was first), or the last step of the run is done: do
   nothing.
 - Else go on now. Do not wait for a message from the owner. `ap-run alive <run id>`, and for each
-  helper that was cut off: "The helper was cut off" (step 4).
+  helper, reviewer or other agent that was cut off: "The helper was cut off" (step 4).
 - What you had in the background may have ended with no notice. Look at each one, and at
   `ap-run stop-left <run id>`: `up` means stop now, a time left means start `stop-wait` again.
 
-The hook does not wait for a limit that ends on another day (a weekly one). That run goes on when
-the owner writes, or with `/ap:run` later.
+The hook does not wait for a limit that ends more than 24 hours later (its message names a day, as
+a weekly one can). That run goes on when the owner writes, or with `/ap:run` later.
 
 ## 2. The list
 
@@ -473,9 +473,10 @@ runs. `ap-qa` waits by itself while a deploy holds the deploy lock.
 
 **The helper was cut off** (a usage limit, see the end of step 1; a crash; no report): when the
 session goes on, look at what it left (`git status`, `gh pr list --head <branch>`,
-`git log origin/<main>..origin/<branch> --oneline`). A helper that only a usage limit stopped can
-go on where it was: `SendMessage` to it, `The usage limit is over. Go on.` When that fails, and
-after a crash: start a fresh helper for the same issue. The brief already tells it to go on from the
+`git log origin/<main>..origin/<branch> --oneline`). An agent that only a usage limit stopped can go
+on where it was: `SendMessage` to it, `The usage limit is over. Go on. What you had in the
+background may have ended with no notice: look at it first.` When that fails, and after a crash:
+start a fresh helper for the same issue. The brief already tells it to go on from the
 branch.
 
 ## 4b. A parallel run (`X<N>`)

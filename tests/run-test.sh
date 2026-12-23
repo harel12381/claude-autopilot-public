@@ -126,14 +126,8 @@ run alive "$S"; [ "$(leader "$S")" = s1 ] || fail "alive outside Claude Code cha
 CLAUDE_CODE_SESSION_ID=s2 run alive "$S"; [ "$(leader "$S")" = s2 ] || fail "alive did not write down the new session: '$(leader "$S")'"
 CLAUDE_CODE_SESSION_ID=s4 run cleanup "$S"; [ "$(leader "$S")" = s2 ] || fail "cleanup changed the session: '$(leader "$S")'"
 CLAUDE_CODE_SESSION_ID=s3 run hold "$S" 4; [ "$(leader "$S")" = s3 ] || fail "hold did not write down the new session: '$(leader "$S")'"
-run stop-in "$S" 30 && echo 1 >"$common/ap-autopilot/limit-$S"
+for f in stop limit; do echo 1 >"$common/ap-autopilot/$f-$S"; done
 run end "$S"; [ "$(files "$S")" = "session-$S" ] || fail "the end did not leave just its session: $(files "$S")"
-backdate "$common/ap-autopilot/session-$S" $((25 * 60)); ended=$S
-CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out") && run stop-in "$S" 30
-for f in run session; do backdate "$common/ap-autopilot/$f-$S" $((25 * 60)); done
-run start && N=$(<"$T/out")
-[ -z "$(files "$S")$(files "$ended")" ] || fail "start left files of runs not seen for a day: $(files "$S") $(files "$ended")"
-run end "$N"
 
 # A run whose manager session was closed 13 hours ago does not go on; alive makes it go on.
 run start && C=$(<"$T/out") && run start && D=$(<"$T/out")
@@ -159,9 +153,11 @@ run start && E=$(<"$T/out") && run end "$C" && run end "$E"
 called "agent-cleanup main --min-free-gb 5" || fail "cleanup with no other run: $(cat "$T/calls")"
 : >"$T/calls" && run cleanup "$D" --older-than 30
 called "agent-cleanup main --older-than 30" || fail "a caller's --older-than with no other run: $(cat "$T/calls")"
-# start deletes the files of runs not seen for 24 hours.
-backdate "$common/ap-autopilot/run-$C" $((25 * 60))
+# start deletes every file of a run not seen for 24 hours, also the session that an end left.
+for f in run session stop limit; do echo 1 >"$common/ap-autopilot/$f-$C"; done
+for f in "run-$C" "session-$C" "session-$S"; do backdate "$common/ap-autopilot/$f" $((25 * 60)); done
 run start; run list; grep -q "run $C " "$T/out" && fail "start kept a run not seen for 25 hours"
+[ -z "$(files "$C")$(files "$S")" ] || fail "start left files of runs not seen for a day: $(files "$C") $(files "$S")"
 
 # A file in a worktree is still in use when the run ends. Windows cannot delete it, and git
 # fails half way: the worktree is gone from its list, the folder is not. On Windows: in ap-4 a

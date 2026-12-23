@@ -57,11 +57,11 @@
 # test run on this computer, also another run's. Its exit code is the hook's (3: the disk is low).
 #
 # A run goes on until its `end`, or until 12 hours after its last `start`, `alive` or `hold`: a
-# manager session that was closed never ends its run. `start` deletes the files of runs not seen
-# for twice that long.
+# manager session that was closed never ends its run. While ap-limit-hook waits for the end of a
+# usage limit, the run goes on too. `start` deletes the files of runs not seen for twice that long.
 #
 # The files are in <.git>/ap-autopilot/ (shared by every worktree, lib/run-dir.sh): run-<id> (its
-# mtime: when the run last started a helper), slot-<s> (the id of the run that holds it),
+# mtime: its last sign of life), slot-<s> (the id of the run that holds it),
 # issue-<s> (the issue open in ap-<s>, from `hold` until `free`: ap-check's log reads it, to tell
 # a check that ran while the same slot had another issue open), leftover-<s> (the folder an end
 # could not delete all of), stop-<id> (its stop-in time), session-<id> (the Claude session that

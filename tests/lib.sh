@@ -7,6 +7,7 @@
 #   - g: git with a user and plain line endings, for the throwaway repositories;
 #   - add_origin <checkout>: a throwaway bare repository as its origin, where ap-claim keeps claims;
 #   - PY: the Python 3 that runs here (on Windows, python3 can be a stub that only offers to install it);
+#   - hook_entries <event> <matcher>: the plugin's hooks for it (hooks/hooks.json), one per line, as JSON;
 #   - long_list <n>: a list of n open issues as gh prints it, the newest (#n) first;
 #   - AP_CLAIM_USER and AP_CLAIM_COMPUTER: who the tests are, so ap-claim never asks gh.
 
@@ -24,6 +25,12 @@ for p in python3 python; do
   if "$p" -c 'import sys' >/dev/null 2>&1; then PY=$p; break; fi
 done
 [ -n "$PY" ] || { echo "tests: they need Python 3 (python3 or python), and neither runs here" >&2; exit 2; }
+
+hook_entries() {
+  "$PY" -I -c 'import json, sys
+for e in json.load(open(sys.argv[1]))["hooks"][sys.argv[2]]:
+    if e["matcher"] == sys.argv[3]: print(*map(json.dumps, e["hooks"]), sep="\n")' "$ROOT/plugins/ap/hooks/hooks.json" "$1" "$2" 2>&1
+}
 
 long_list() { # n: every field a list of the scripts asks for that the reader cannot do without
   "$PY" -I -c 'import json, sys

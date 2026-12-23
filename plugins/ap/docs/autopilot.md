@@ -61,8 +61,8 @@ The plugin is the same in every project. What is only one project's lives in the
   it: `gh auth refresh -s project`. Without it, each board step fails; the run writes one line on
   its issue and goes on.
 - **Leave the computer on, and the session open.** The run lives in that session. After a usage
-  limit it goes on by itself, 5 minutes after the limit's end (not after a weekly limit that ends
-  on another day). A scheduled run (`/ap:schedule`) starts
+  limit it goes on there by itself (`ap-limit-hook`, below), but not after one that ends more than
+  24 hours later, as a weekly limit can. A scheduled run (`/ap:schedule`) starts
   its own session in bypass permissions, so that mode must have been accepted once.
 - **Messages on the phone:** the run sends them with `ap-notify`, through the command in
   `hooks.notify`. Without one, the message is only printed.
@@ -137,8 +137,9 @@ the helpers out of each other's way:
   on the run issue: that one is `tracking`, and `/ap:waiting` does not list it.
 - **The helper decides whether it can do the issue alone**, not the manager. The manager would
   have to read every issue body to know, and its context is the thing to protect.
-- **Helpers push after every commit.** A usage limit can cut a run off in the middle of an issue.
-  With the branch on `origin`, a fresh helper goes on from it. The push is `ap-git-sync push`, in
+- **Helpers push after every commit.** A usage limit or a crash can cut a run off in the middle
+  of an issue. After a limit the same helper goes on. When it cannot, a fresh one goes on from the
+  branch on `origin`. The push is `ap-git-sync push`, in
   the foreground: a push that fails stops the helper, instead of hiding in a background log.
 - **A hook wakes the run after a usage limit** (`ap-limit-hook`), not a timer of the manager. At
   its limit the manager cannot answer, so a background command that ends then is refused, and its

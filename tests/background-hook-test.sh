@@ -108,11 +108,7 @@ write_config "$P" '{ "repo": '
 runs "npm run dev"
 
 # hooks/hooks.json: the Bash tool runs this script.
-H=$ROOT/plugins/ap/hooks/hooks.json
-out=$("$PY" -I -c '
-import json, sys
-h = json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
-print(" ".join(x["command"] for e in h if e["matcher"] == "Bash" for x in e["hooks"]))' "$H" 2>&1)
+out=$(hook_entries PreToolUse Bash)
 [[ $out == *'${CLAUDE_PLUGIN_ROOT}/bin/ap-background-hook'* ]] || fail "hooks.json does not run ap-background-hook for Bash: $out"
 
 [ "$FAILED" = 0 ] && echo "ap-background-hook: ok"

@@ -226,8 +226,8 @@ What only you can do:
 
 - Leave the computer on and the session open. A computer that sleeps wakes the run when it is on
   again.
-- After a limit that ends on another day (a weekly limit), start the run again yourself: the hook
-  does not wait that long.
+- After a limit that ends more than 24 hours later (its message names a day, as a weekly limit
+  can), start the run again yourself: the hook does not wait that long.
 
 ## Turning a part off
 

@@ -22,23 +22,25 @@
 # message): when the app or the terminal goes on by itself at the end, that comes first. It looks
 # at the clock every 30 seconds, since a long sleep stands still while the computer sleeps.
 set -uo pipefail
-WAKE=
-trap '[ -n "$WAKE" ] || exit 0' EXIT
+trap 'exit 0' EXIT
 LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
 MARGIN=${AP_LIMIT_MARGIN_S:-300} STEP=${AP_LIMIT_STEP_S:-30}
 # shellcheck source=plugins/ap/lib/require.sh
 source "$LIB/require.sh"
+# No run was ever started in this repository (run-dir.sh would make the folder).
+[ -d "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/ap-autopilot" ] || exit 0
 # shellcheck source=plugins/ap/lib/run-dir.sh
-source "$LIB/run-dir.sh" # DIR, FRESH_MIN, session_file, limit_file, pid_runs
+source "$LIB/run-dir.sh" # DIR, FRESH_MIN, limit_file, pid_runs
 # shellcheck source=plugins/ap/lib/usage-limit.sh
 source "$LIB/usage-limit.sh" # limit_left
 
 input=$(cat)
-field() { # name: the text of a field of the hook's input, up to a quote inside it
+field() { # name: the text of a field of the hook's input, up to a quote inside it (with no Python:
+  # a computer that has none must wake its run too)
   local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)"
   if [[ $input =~ $re ]]; then printf '%s' "${BASH_REMATCH[1]}"; fi
 }
-leads() { [ "$(cat "$(session_file "$1")" 2>/dev/null)" = "$session" ]; } # run id: this session leads it
+leads() { local id; read -r id 2>/dev/null <"$lead_file" && [ "$id" = "$session" ]; } # this session leads the run
 take_wait() { # this process is the one that waits (in one step: another one may read the file now)
   echo "$$ $over" >"$wait_file.$$" && mv -f "$wait_file.$$" "$wait_file"
 }
@@ -46,35 +48,32 @@ keeps_wait() { # it is still the one that waits
   local pid end
   read -r pid end 2>/dev/null <"$wait_file" || return 1
   [ "$pid" != $$ ] || return 0
-  [ "$end" -gt "$over" ] && take_wait # two wrote at the same moment
+  [ "$end" -gt "$over" ] && take_wait # a newer one, for a limit that ends later, took the place
 }
 session_open() { # Claude Code, which started this hook, still runs. In Git Bash its id is not known (1).
   [ "$PPID" -le 1 ] || pid_runs "$PPID"
 }
 
-session=$(field session_id) run=
+session=$(field session_id)
 [ -n "$session" ] || exit 0
-while IFS= read -r f; do
-  id=${f##*/session-}
-  if leads "$id"; then run=$id; fi
-done < <(find "$DIR" -name 'session-*' -mmin -"$FRESH_MIN" | sort)
-[ -n "$run" ] || exit 0
+lead_file=$(find "$DIR" -name 'session-*' -mmin -"$FRESH_MIN" -exec grep -lxF -e "$session" {} + | sort | tail -n 1)
+[ -n "$lead_file" ] || exit 0
+run=${lead_file##*/session-} # the newest run it leads
 
 now=$EPOCHSECONDS
-printf -v today '10#%(%H)T * 3600 + 10#%(%M)T * 60 + 10#%(%S)T' "$now" "$now" "$now" # 10#: 08 is 8
+printf -v today '%(10#%H * 3600 + 10#%M * 60 + 10#%S)T' "$now" # 10#: 08 is 8
 left=$(limit_left "$(field last_assistant_message)" $((today))) || exit 0
 over=$((now + left)) wait_file=$(limit_file "$run")
 
-if read -r pid end 2>/dev/null <"$wait_file" && [ "$end" -lt "$over" ] && pid_runs "$pid"; then exit 0; fi
 take_wait
 while [ "$EPOCHSECONDS" -lt $((over + MARGIN)) ]; do
   sleep "$STEP"
-  keeps_wait && leads "$run" && session_open || exit 0
-  touch -c "$DIR/run-$run" "$(session_file "$run")"
+  keeps_wait && leads && session_open || exit 0
+  touch -c "$DIR/run-$run" "$lead_file"
 done
 rm -f "$wait_file"
 printf 'The usage limit was over at %(%H:%M)T. You lead the run %s. ' "$over" "$run" >&2
 echo "When it already goes on, or its last step is done, do nothing. Else go on now, as \"After a usage limit\"" \
   "(section 1 of the ap:run skill) says. Do not wait for the owner." >&2
-WAKE=yes
+trap - EXIT
 exit 2
