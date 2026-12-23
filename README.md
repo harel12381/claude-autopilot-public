@@ -223,8 +223,14 @@ agent is told to add it. On Windows, stopping a background task ends only its sh
 ## The hook: a run goes on after a usage limit
 
 When a usage limit stops a run, a second hook waits for the limit's end and wakes the run's session
-5 minutes after it. Then the run goes on, with nobody at the computer. It needs no setup, and does
-nothing in a session that leads no run.
+5 minutes after it. Then the run goes on, with nobody at the computer. When the server still refuses,
+it tries again after 10, 20 and 40 minutes, and then each hour, 10 times in all. It needs no setup,
+and does nothing in a session that leads no run.
+
+A stop that you send during the limit counts: the run does it first when it wakes. After `/clear`,
+the run is not woken.
+
+It needs Claude Code 2.1.132 or newer, and was tried with 2.1.337, 2.1.354 and 2.1.355.
 
 What only you can do:
 
@@ -232,6 +238,8 @@ What only you can do:
   again.
 - After a limit that ends more than 24 hours later (its message names a day, as a weekly limit
   can), start the run again yourself: the hook does not wait that long.
+- On Windows, when Claude Code crashed or was killed during a limit: the hook cannot see that, so a
+  scheduled run says that another run goes on until the limit is over. `ap-run end <run>` ends it.
 
 ## Turning a part off
 

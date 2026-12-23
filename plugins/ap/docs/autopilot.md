@@ -145,6 +145,9 @@ the helpers out of each other's way:
   its limit the manager cannot answer, so a background command that ends then is refused, and its
   notice does not come again. The hook needs no answer: Claude Code runs it when the limit stops
   an agent, and it wakes the session once the limit is over. It costs nothing while all goes on.
+  The woken manager looks for a stop from the owner before it goes on: a message that the owner
+  sends during the limit gets no answer. Each wake in a row waits longer, and there are at most 10,
+  so a server that refuses for hours does not fill the chat.
 - **Helpers wait with `Monitor`, never by ending their message.** The end of a helper's message
   is its report. A helper that ends its message to wait for a background check gives the manager
   half a report, and must be sent back.
