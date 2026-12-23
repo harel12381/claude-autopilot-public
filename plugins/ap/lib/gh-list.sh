@@ -11,7 +11,8 @@ GH_SEARCH_MAX=1000
 # gh_list <name> <jq filter> <gh args...>: a `gh ... list` with --json, and no --jq or --limit: gh_list
 # gives them. Prints what the filter makes of the list (`.`: the list). When it may have been cut, what
 # came is printed, stderr says "<name>: the list stops at ...", and GH_LIST_CUT has those words
-# without the name (else it is empty). Exit 1: gh failed, with its words on stderr.
+# without the name (else it is empty; a call inside $( ) sets it only in there, so its caller has
+# stderr alone). Exit 1: gh failed, with its words on stderr.
 gh_list() {
   local out count
   GH_LIST_CUT=

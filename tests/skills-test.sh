@@ -161,7 +161,7 @@ done
 # A list from GitHub: gh stops at its --limit without a word.
 # shellcheck source=plugins/ap/lib/gh-list.sh
 source "$PLUGIN/lib/gh-list.sh" # GH_LIST_MAX
-raw=$(cd "$PLUGIN" && grep -nE '(^|[^a-z_-])gh_? (issue|pr|label|project) list' bin/* lib/*.sh | grep -vE '^[^:]+:[0-9]+: *#|--head ')
+raw=$(cd "$PLUGIN" && grep -nE '(^|[^a-z_-])gh_?( (-R|--repo)[ =][^ ]+)? [a-z]+ (item-)?list' bin/* lib/*.sh | grep -vE '^[^:]+:[0-9]+: *#|--head ')
 [ -z "$raw" ] || fail "a script reads a list without gh_list: $raw"
 for f in "$SKILLS"/*/SKILL.md "$PLUGIN"/briefs/*.md "$PLUGIN"/docs/*.md; do
   # Each command, from the word after `list` to its closing backtick, on one line.
