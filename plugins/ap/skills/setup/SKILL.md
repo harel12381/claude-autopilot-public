@@ -359,7 +359,10 @@ be missing). Optional: `light_first`, `version` (a number: change it to check th
 `retry` (`{ "when": "<a grep -E pattern on its log>", "run": "<a command>" }`: a failure that is
 not the code's, checked another way; `"heavy": true` runs that command under the heavy lock). `check_options`: `light_min_mb` (the free memory below which
 a run takes the heavy lock for all its steps) and `step_limit_min` (a step that runs longer is
-stopped and fails). `ap-check --list` shows the parts.
+stopped and fails). `ap-check --list` shows the parts. A command that passes without a test it should
+have run (no phone, no emulator) prints a line that starts with the part's name and has the word `NOT`
+(`app: the tests on a phone did NOT run: no phone here.`): of a part that passed, `ap-check` shows
+only such lines.
 
 `merge_batch` and `queue_per_slot` (missing: 1 for both): step 2, question 12. They count only
 in a parallel run (`X2` and up). `background_wrap`: the commands a background command may start

@@ -110,8 +110,8 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
     is not this pull request's fault (for example the same result on `<MAIN>`);
   - every open question you found on the way: a choice for <OWNER> gets its own `type:decision`
     issue;
-  - every check you did not run: say why. When it can run another way (in a container, on
-    another machine the project names), run it that way.
+  - every check you did not run, or that `<CHECK>` says did NOT run: say why. When it can run
+    another way (in a container, on another machine the project names), run it that way.
 
   An issue with a part left out and no issue for that part gets no `Closes #<n>` line.
 - **A fresh review, then the merge.** When the pull request is ready and `<CHECK>` passed, stop

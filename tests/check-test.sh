@@ -5,6 +5,7 @@
 #   - a part that passed is skipped, until one of its inputs changes (uncommitted, a new file
 #     too), its commands or its version; another part's change does not check it again; --force
 #     checks it again;
+#   - a part that passed prints its lines that say something did NOT run, also when it is skipped later;
 #   - light steps of two runs run at the same time; one part never runs twice at once (not even
 #     its light steps beside its heavy ones); a run that waited for a part that passed meanwhile
 #     skips it;
@@ -70,6 +71,18 @@ grep -q "^a: passed (" "$T/h.out" && grep -q "^b: passed before ([^,]*, [0-9-]* 
   fail "a new version of a did not check a again, or b, back as it passed before, was checked again: $(out h)"
 cp "$T/ap.json" "$R/.claude/ap.json"
 
+# What did NOT run is told, when the part passes and when it is skipped after that: only the lines that
+# start with the part's own name and have the word NOT. A new pass without such a line ends it.
+no_phone="a: the tests on a phone did NOT run: no phone here."
+told() { grep -A1 "^$2: passed" "$T/$1.out" | sed 1d | grep NOT; } # run, part: the line under its result
+begin; FAKE_NOTE=$(printf '%s\n' "$no_phone" "a: NOTHING to see" "a: not a word" "some a: NOT at the start") check a --force a b; wait
+[ "$(rc a)$(told a a)" = "0$no_phone" ] || fail "a part that passed did not tell what did NOT run: $(out a)"
+[ "$(grep -c "NOT" "$T/a.out")" = 1 ] || fail "more was told than what did NOT run: $(out a)"
+begin; check b a b; wait
+[ "$(told b a)" = "$no_phone" ] && [ "$(grep -c "NOT" "$T/b.out")" = 1 ] || fail "a skipped part did not tell what did NOT run: $(out b)"
+begin; check c --force a; wait; check d a; wait
+grep -q "NOT" "$T/c.out" "$T/d.out" && fail "a new pass of a part still tells what did NOT run before: $(out c; out d)"
+
 # Light steps of two runs at the same time; one part never twice at once.
 begin; export FAKE_MEET="a/light b/light"; check a --force a; check b --force b; wait
 overlap a/light b/light || fail "light steps of two runs did not run at the same time: $(cat "$EV")"
@@ -82,13 +95,14 @@ begin; export FAKE_SLEEP=2; check a --force m; check b --force m; wait
 # Without --force, the second run waits for the first, which passes it meanwhile: the first's step
 # waits at a gate until the second waits for its lock; then the part's cache file is there before
 # the lock is free, and the second skips it whenever it looks.
-begin; echo z >"$R/b/code"; FAKE_GATE=$T/gate check a b
+begin; echo z >"$R/b/code"; FAKE_GATE=$T/gate FAKE_NOTE="b: one test did NOT run" check a b
 wait_until 60 grep -q "^b/light start" "$EV" || fail "the first run of b did not start: $(out a)"
 check b b
 wait_until 60 grep -q "waiting for the check" "$T/b.out" || fail "the second run of b did not wait for the first: $(out b)"
 touch "$T/gate"; wait; rm -f "$T/gate"
 [ "$(starts b/light)" = 1 ] && grep -q "^b: passed in another run meanwhile ([^,]*, [0-9-]* [0-9:]*), skipped" "$T/b.out" ||
   fail "a part that passed in another run meanwhile was checked again: $(out a; out b)"
+[ "$(told b b)" = "b: one test did NOT run" ] || fail "what did NOT run in another run meanwhile was not told: $(out b)"
 # A light-only part's lock is freed when its light steps end, not when the run's heavy steps end:
 # run a checks a and h (h's heavy step waits at a gate); run b, started after, checks a, and ends
 # while h's heavy step still runs.

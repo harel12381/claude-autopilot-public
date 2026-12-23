@@ -16,6 +16,7 @@
 #               to 60 s, until the others started. A busy computer can start the second run
 #               seconds after the first, after the first's step ended.
 #   FAKE_FAIL   the step that fails, printing FAKE_SAY ("a test failed")
+#   FAKE_NOTE   what each step prints, whether it passes or fails (nothing)
 #   FAKE_ONCE   set: FAKE_FAIL fails only the first time
 #   FAKE_GATE   a file: each step waits until it is there (600 s at most). Only the test opens it,
 #               never the clock, so a case that waits for something while it is shut never races it
@@ -57,6 +58,7 @@ if [ -n "\${FAKE_GATE:-}" ] && { [ -z "\${FAKE_GATED:-}" ] || [[ " \$FAKE_GATED 
 if command -v cygpath >/dev/null; then ping -n "\$((\${FAKE_SLEEP:-0} + 1))" 127.0.0.1 >/dev/null & else sleep "\${FAKE_SLEEP:-0}" & fi
 echo \$! >"$T/\$1-\$2.pid"; echo "\${AP_CHECK_RUN:-}" >"$T/\$1-\$2.run"; echo "\${PWD##*/}" >"$T/\$1-\$2.dir"; wait
 echo "\$1/\$2 end \$(now)" >>"$EV"
+[ -z "\${FAKE_NOTE:-}" ] || echo "\$FAKE_NOTE"
 if [ "\${FAKE_FAIL:-}" = "\$1/\$2" ] && { [ -z "\${FAKE_ONCE:-}" ] || mkdir "$T/once" 2>/dev/null; }; then echo "\${FAKE_SAY:-a test failed}"; exit 1; fi
 EOF
 
@@ -92,6 +94,6 @@ check() { # name, args: runs ap-check in the test repository in the background
 }
 rc() { cat "$T/$1.rc"; }
 out() { cat "$T/$1.out"; }
-begin() { wait; unset FAKE_SLEEP FAKE_MEET FAKE_FAIL FAKE_SAY FAKE_ONCE; : >"$EV"; rm -rf "$T/once" "$T"/*.rc; } # each case sets its own
+begin() { wait; unset FAKE_SLEEP FAKE_MEET FAKE_FAIL FAKE_SAY FAKE_NOTE FAKE_ONCE; : >"$EV"; rm -rf "$T/once" "$T"/*.rc; } # each case sets its own
 limited() { if command -v timeout >/dev/null; then timeout "$@"; else "${@:2}"; fi; } # macOS has no timeout
 passed_all() { [ $fails = 0 ] && echo "$TEST: every case passed" || exit 1; } # the last line of a test
