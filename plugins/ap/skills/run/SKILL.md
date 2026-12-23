@@ -260,19 +260,26 @@ other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0
 
 **After a usage limit, the run goes on by itself.** The timer for it is on from the start of the
 run: you start nothing and stop nothing. When a usage limit stops you or a helper, a hook of the
-plugin (`ap-limit-hook`) waits for the limit's end and wakes you 5 minutes after it. Start no
-background command for this: one that ends during the limit does not wake you. When the hook
-wakes you:
+plugin (`ap-limit-hook`) waits for the limit's end and wakes you 5 minutes after it (later, when
+the server still refuses). Start no background command for this: one that ends during the limit
+does not wake you. When the hook wakes you:
 
-- All goes on already (the app or the owner was first), or the last step of the run is done: do
-  nothing.
-- Else go on now. Do not wait for a message from the owner. `ap-run alive <run id>`, and for each
-  helper, reviewer or other agent that was cut off: "The helper was cut off" (step 4).
-- What you had in the background may have ended with no notice. Look at each one, and at
-  `ap-run stop-left <run id>`: `up` means stop now, a time left means start `stop-wait` again.
+1. **This chat knows nothing of the run** (it began after a `/clear`), or the last step of the run
+   is done: do nothing.
+2. **A stop comes first.** Did the owner send one: in this chat, also in a message that the limit
+   left with no answer, or as `**Stop:**` on the run issue? Or does `ap-run stop-left <run id>`
+   say `up`? Then do that stop ("Stopping a run") before anything else. Each helper that the limit
+   cut off gets the words of the stop, never "Go on". A stop that is not due yet (`STOP AFTER`,
+   `STOP IN` with time left) goes on counting: start `stop-wait` again, and go on with 3.
+3. `ap-run alive <run id>`. When all goes on already (the app or the owner was first): do nothing
+   more.
+4. Else go on now. Do not wait for a message from the owner. For each helper, reviewer or other
+   agent that was cut off: "The helper was cut off" (step 4).
+5. What you had in the background may have ended with no notice: look at each one.
 
 The hook does not wait for a limit that ends more than 24 hours later (its message names a day, as
-a weekly one can). That run goes on when the owner writes, or with `/ap:run` later.
+a weekly one can). It also stops after 10 wakes in a row that the server refused. Then the run goes
+on when the owner writes, or with `/ap:run` later.
 
 ## 2. The list
 
@@ -476,8 +483,9 @@ runs. `ap-qa` waits by itself while a deploy holds the deploy lock.
 
 **The helper was cut off** (a usage limit, see the end of step 1; a crash; no report): when the
 session goes on, look at what it left (`git status`, `gh pr list --head <branch>`,
-`git log origin/<main>..origin/<branch> --oneline`). An agent that only a usage limit stopped can go
-on where it was: `SendMessage` to it, `The usage limit is over. Go on. What you had in the
+`git log origin/<main>..origin/<branch> --oneline`). After a limit, look for a stop from the owner
+first (the end of step 1). With none, an agent that only a usage limit stopped can go on where it
+was: `SendMessage` to it, `The usage limit is over. Go on. What you had in the
 background may have ended with no notice: look at it first.` When that fails, and after a crash:
 start a fresh agent of the same kind with the same brief (a reviewer for the same pull request, a
 helper for the same issue: its brief already tells it to go on from the branch).

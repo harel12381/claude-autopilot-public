@@ -30,7 +30,7 @@ done
 hook_entries() {
   "$PY" -I -c 'import json, sys
 for e in json.load(open(sys.argv[1]))["hooks"][sys.argv[2]]:
-    if e["matcher"] == sys.argv[3]: print(*map(json.dumps, e["hooks"]), sep="\n")' "$ROOT/plugins/ap/hooks/hooks.json" "$1" "$2" 2>&1
+    if e.get("matcher", "") == sys.argv[3]: print(*map(json.dumps, e["hooks"]), sep="\n")' "$ROOT/plugins/ap/hooks/hooks.json" "$1" "$2" 2>&1
 }
 
 long_list() { # n: every field a list of the scripts asks for that the reader cannot do without

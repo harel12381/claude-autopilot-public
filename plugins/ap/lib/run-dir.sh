@@ -7,8 +7,8 @@
 #   LOCK    the lock that hold, end and stop-in take (dirlock.sh)
 #   FRESH_MIN  how long a run goes on with no sign of life (720 minutes: a closed manager session
 #           never ends its run)
-# and defines usage, alive, going_on, locked, stop_file, session_file, limit_file, keep_session,
-# forget_run and remote_branches.
+# and defines usage, alive, going_on, locked, stop_file, session_file, limit_file, wakes_file,
+# manager_here, forget_run and remote_branches.
 
 # shellcheck source=plugins/ap/lib/dirlock.sh
 source "$(dirname "${BASH_SOURCE[0]}")/dirlock.sh"
@@ -39,11 +39,14 @@ locked() { # what for: takes the lock until the script ends
 stop_file() { echo "$DIR/stop-$1"; } # run id: its stop-in time (run-stop.sh)
 session_file() { echo "$DIR/session-$1"; } # run id: the Claude session that leads it
 limit_file() { echo "$DIR/limit-$1"; } # run id: who waits for a usage limit's end (ap-limit-hook)
-keep_session() { # run id: the session of this command leads it now (none outside Claude Code: no change)
+wakes_file() { echo "$DIR/wakes-$1"; } # run id: how often ap-limit-hook woke it with no sign of its manager since
+manager_here() { # run id: its manager runs this command. Its session leads the run (none outside
+  # Claude Code: no change), and it is awake.
   [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || echo "$CLAUDE_CODE_SESSION_ID" >"$(session_file "$1")"
+  rm -f "$(wakes_file "$1")"
 }
 forget_run() { # run id: it is over. Its session stays: the closing steps come after `end`.
-  rm -f "$DIR/run-$1" "$(stop_file "$1")" "$(limit_file "$1")"
+  rm -f "$DIR/run-$1" "$(stop_file "$1")" "$(limit_file "$1")" "$(wakes_file "$1")"
 }
 remote_branches() { # the branches on origin, as the last fetch left them, one per line
   git -C "$MAIN" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin | grep -vx HEAD || true

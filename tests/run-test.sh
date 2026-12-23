@@ -126,8 +126,14 @@ run alive "$S"; [ "$(leader "$S")" = s1 ] || fail "alive outside Claude Code cha
 CLAUDE_CODE_SESSION_ID=s2 run alive "$S"; [ "$(leader "$S")" = s2 ] || fail "alive did not write down the new session: '$(leader "$S")'"
 CLAUDE_CODE_SESSION_ID=s4 run cleanup "$S"; [ "$(leader "$S")" = s2 ] || fail "cleanup changed the session: '$(leader "$S")'"
 CLAUDE_CODE_SESSION_ID=s3 run hold "$S" 4; [ "$(leader "$S")" = s3 ] || fail "hold did not write down the new session: '$(leader "$S")'"
-for f in stop limit; do echo 1 >"$common/ap-autopilot/$f-$S"; done
+wakes=$common/ap-autopilot/wakes-$S # how often a usage limit's end woke the manager with no sign of it
+echo 3 >"$wakes"; run others "$S"; [ -f "$wakes" ] || fail "a command that is not alive or hold deleted wakes-<run>"
+run alive "$S"; [ ! -f "$wakes" ] || fail "alive did not delete wakes-<run>"
+echo 3 >"$wakes"; run hold "$S" 4; [ ! -f "$wakes" ] || fail "hold did not delete wakes-<run>"
+for f in stop limit wakes; do echo 1 >"$common/ap-autopilot/$f-$S"; done
+backdate "$common/ap-autopilot/session-$S" 120
 run end "$S"; [ "$(files "$S")" = "session-$S" ] || fail "the end did not leave just its session: $(files "$S")"
+[ -z "$(find "$common/ap-autopilot/session-$S" -mmin +60)" ] || fail "the time of session-<run> does not say when the run ended"
 
 # A run whose manager session was closed 13 hours ago does not go on; alive makes it go on.
 run start && C=$(<"$T/out") && run start && D=$(<"$T/out")
@@ -155,7 +161,8 @@ called "agent-cleanup main --min-free-gb 5" || fail "cleanup with no other run: 
 called "agent-cleanup main --older-than 30" || fail "a caller's --older-than with no other run: $(cat "$T/calls")"
 # start deletes every file of a run not seen for 24 hours, also the session that an end left.
 for f in run session stop limit; do echo 1 >"$common/ap-autopilot/$f-$C"; done
-for f in "run-$C" "session-$C" "session-$S"; do backdate "$common/ap-autopilot/$f" $((25 * 60)); done
+echo 1 >"$wakes" # a limit after the run's end
+for f in "run-$C" "session-$C" "session-$S" "wakes-$S"; do backdate "$common/ap-autopilot/$f" $((25 * 60)); done
 run start; run list; grep -q "run $C " "$T/out" && fail "start kept a run not seen for 25 hours"
 [ -z "$(files "$C")$(files "$S")" ] || fail "start left files of runs not seen for a day: $(files "$C") $(files "$S")"
 

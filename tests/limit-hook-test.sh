@@ -5,17 +5,22 @@
 #     session limit that just passed (also over midnight), a weekly one almost a day away, another
 #     day, no time at all, and the server's own short limits;
 #   - after the limit's end and the margin it exits 2, with the run's id and what to do on stderr;
-#   - it does that also between `ap-run end` and the end of the session's closing steps;
+#   - it does that also in the hour after `ap-run end`, for the session's closing steps, and not after
+#     that, however many limits the session reaches;
+#   - a stop comes before going on, in its words and in the run skill, and when the run's stop-in
+#     time is up, its words say only to stop;
+#   - each wake in a row waits longer, and after 10 there is none until `ap-run alive` or `hold`;
 #   - it exits 0 at once, with no words: no run (then it makes no folder either), a run of another session, a run not seen for 12
 #     hours, a limit that ends another day, an input it cannot read, a folder that
 #     is no git repository, and a bash older than 5 (where this computer has one);
 #   - of several at once (the manager and its helpers) one waits, and the others exit 0: the one
 #     whose limit ends first, whichever came first; one that was killed is replaced;
-#   - the one that waits exits 0 when its run ends, when another session leads the run, or when the
-#     program that started it (Claude Code) is gone;
+#   - the one that waits exits 0 when its run ends, when another session leads the run, when its
+#     session ends (SessionEnd: `/clear`, another chat), but not when another session ends, or when
+#     the program that started it (Claude Code) is gone, with each shell that can start it;
 #   - a run that waits is not taken for one that was closed;
-#   - hooks/hooks.json is valid JSON and runs this script for a usage limit, in the background,
-#     with more time than the longest wait.
+#   - hooks/hooks.json is valid JSON and runs this script for a usage limit, in the background, with
+#     more time than the longest wait, and at the end of a session.
 #
 #   bash tests/limit-hook-test.sh
 set -uo pipefail
@@ -81,6 +86,12 @@ silent() { # what for, then the arguments of hook: exit 0 at once, and no wait i
   [ $rc = 0 ] || fail "$1: exit $rc: $(cat "$T/err")"
   [ -z "$(ls "$DIR"/limit-* 2>/dev/null)" ] || fail "$1: it waited"
 }
+session_ends() { # session: Claude Code runs the hook for it, at `/clear` for example
+  wait_in_background end "{\"session_id\":\"$1\",\"hook_event_name\":\"SessionEnd\",\"reason\":\"clear\"}"
+  wait_until 60 test -s "$T/rc-end" && [ "$(cat "$T/rc-end" "$T/err-end")" = 0 ] ||
+    fail "the end of the session $1: exit $(cat "$T/rc-end" 2>/dev/null || echo "none, it waits"), words: $(cat "$T/err-end")"
+  rm -f "$T/rc-end"
+}
 wakes() { # what for: a limit of the session s1 that is over wakes it
   hook "$M" "$(input s1 "$over")"; local rc=$?
   [ $rc = 2 ] || fail "$1: exit $rc, not 2: $(cat "$T/err")"
@@ -106,21 +117,74 @@ AP_LIMIT_MARGIN_S=3 wakes "after the limit's end"
 [ $((EPOCHSECONDS - start)) -ge 3 ] || fail "it did not wait the margin: $((EPOCHSECONDS - start)) s"
 grep -qF "$A" "$T/err" || fail "the words do not name the run: $(cat "$T/err")"
 grep -qF "After a usage limit" "$T/err" || fail "the words do not say what to do: $(cat "$T/err")"
-grep -qF "**After a usage limit" "$ROOT/plugins/ap/skills/run/SKILL.md" || fail "the run skill has no part \"After a usage limit\""
 [ ! -e "$DIR/limit-$A" ] || fail "it left its wait behind after it woke the session"
 
-# The manager and its helpers at once, for a limit that ends in an hour.
+# A stop comes first: in the words, and in the run skill's part that they name.
+before() { # what for, text, a, b: a is in the text, and stands before b
+  [[ ${2%%"$4"*} == *"$3"* && $2 == *"$4"* ]] || fail "$1: \"$3\" does not come before \"$4\": $2"
+}
+words=$(cat "$T/err")
+before "the words" "$words" "knows nothing" "go on now"
+before "the words" "$words" "stop from the owner" "go on now"
+skill=$(<"$ROOT/plugins/ap/skills/run/SKILL.md")
+part=${skill#*"**After a usage limit"}
+[ "$part" != "$skill" ] || fail "the run skill has no part \"After a usage limit\""
+part=${part%%"## 2. "*}
+before "the run skill" "$part" "knows nothing" "A stop comes first"
+before "the run skill" "$part" "A stop comes first" "ap-run alive"
+before "the run skill" "$part" "A stop comes first" "was cut off"
+cut_off=${skill#*"**The helper was cut off**"}
+before "the run skill, a helper that was cut off" "${cut_off%%"## "*}" "stop" "SendMessage"
+run s1 stop-in "$A" 30 >/dev/null
+wakes "a run with a stop-in time that is not up"
+grep -qF "go on now" "$T/err" || fail "with 30 minutes left, the words do not say to go on: $(cat "$T/err")"
+echo "$((EPOCHSECONDS - 1860)) $((EPOCHSECONDS - 60))" >"$DIR/stop-$A" # its time came during the limit
+wakes "a run with a stop-in time that is up"
+grep -qF "stop it at once" "$T/err" || fail "with the stop-in time up, the words do not say to stop: $(cat "$T/err")"
+grep -qF "go on now" "$T/err" && fail "with the stop-in time up, the words say to go on: $(cat "$T/err")"
+run s1 stop-clear "$A"
+
+# Hooks in the background.
 wait_in_background() { # number, input: runs the hook; its exit code in $T/rc-<number>
   { rc=0; (cd "$M" && exec bash "$BIN/ap-limit-hook") <<<"$2" 2>"$T/err-$1" || rc=$?; echo $rc >"$T/rc-$1"; } &
 }
 ended() { [ "$(cat "$T"/rc-* 2>/dev/null | wc -l)" -eq "$1" ]; } # how many ended
 waiter() { cut -d' ' -f1 "$DIR/limit-$1" 2>/dev/null; } # run id: the process that waits
-waits_until() { cut -d' ' -f2 "$DIR/limit-$1" 2>/dev/null; } # run id: the limit's end it waits for
+waits_until() { cut -d' ' -f2 "$DIR/limit-$1" 2>/dev/null; } # run id: when it wakes the session
 waiter_runs() { local p; p=$(waiter "$1") && [ -n "$p" ] && pid_runs "$p"; }
 all_silent() { # what for
   [ "$(sort -u "$T"/rc-*)" = 0 ] || fail "$1: exit codes $(cat "$T"/rc-* | paste -sd' ' -)"
   [ -z "$(cat "$T"/err-*)" ] || fail "$1: words: $(cat "$T"/err-*)"
 }
+
+# Wakes in a row: each one waits longer, and there is an end to them.
+short="API Error: Request rejected (429)"
+run s1 alive "$A"
+for n in 1 2 3 4 5 6 7 8 9 10; do wakes "wake $n in a row"; done
+silent "wake 11 in a row" "$M" "$(input s1 "$over")"
+silent "wake 12 in a row" "$M" "$(input s1 "$short")"
+run s1 alive "$A"
+wakes "the first wake after ap-run alive"
+for n in 2 3 4 5 6 7 8 9 10; do wakes "wake $n in a row"; done
+run s1 hold "$A" 1 >/dev/null
+wakes "the first wake after ap-run hold"
+run s1 alive "$A"
+for minutes in 5 10 20 40 60 60; do
+  start=$EPOCHSECONDS
+  rm -f "$T"/rc-* "$T"/err-*
+  AP_LIMIT_MARGIN_S=300 wait_in_background 1 "$(input s1 "$short")"
+  wait_until 60 waiter_runs "$A" || fail "no hook waits for a wake after $minutes minutes"
+  wait=$(($(waits_until "$A") - start))
+  [ $wait -ge $((minutes * 60)) ] && [ $wait -le $((minutes * 60 + EPOCHSECONDS - start)) ] ||
+    fail "a wake in a row waits $wait seconds, not $minutes minutes"
+  rm -f "$DIR/limit-$A"
+  wait_until 60 ended 1 || fail "the hook that waits $minutes minutes does not stop when its wait is deleted"
+  wakes "the wake after the one that waited $minutes minutes"
+done
+run s1 alive "$A"
+rm -f "$T"/rc-* "$T"/err-* "$DIR/limit-$A"
+
+# The manager and its helpers at once, for a limit that ends in an hour.
 wait_in_background 1 "$(input s1 "$hour")"
 for n in 2 3 4; do wait_in_background $n "$(input s1 "$hour" '"agent_id":"a1","agent_type":"helper",')"; done
 wait_until 60 ended 3 || fail "of 4 hooks at once, not 3 ended: $(cat "$T"/rc-* 2>/dev/null | wc -l)"
@@ -150,12 +214,17 @@ run s1 end "$A" >/dev/null
 wait_until 60 ended 6 || fail "the hook still waits after its run ended"
 all_silent "the run ended while it waited"
 
-# The closing steps after `ap-run end`: the session still counts, and a hook that was killed is
-# replaced.
+# The closing steps after `ap-run end`: the session still counts, for an hour, and a hook that was
+# killed is replaced.
 wakes "a limit after ap-run end"
 sleep 60 & dead=$!; kill $dead; wait $dead 2>/dev/null
 echo "$dead $((EPOCHSECONDS - 60))" >"$DIR/limit-$A"
 wakes "a limit after a hook that was killed"
+backdate "$DIR/session-$A" 50
+AP_LIMIT_MARGIN_S=1 wakes "a limit 50 minutes after ap-run end" # it looks at least once while it waits
+[ -n "$(find "$DIR/session-$A" -mmin +49)" ] || fail "a wake after ap-run end started the hour again"
+backdate "$DIR/session-$A" 61
+silent "a limit an hour after ap-run end" "$M" "$(input s1 "$over")"
 
 rm -f "$T"/rc-* "$T"/err-*
 B=$(run s1 start)
@@ -166,22 +235,44 @@ run s2 alive "$B"
 wait_until 60 ended 1 || fail "the hook still waits after another session took the run"
 all_silent "another session took the run"
 
+# The chat of the run ends (`/clear`): what comes next in that window is not woken.
+rm -f "$T"/rc-* "$T"/err-*
+wait_in_background 1 "$(input s2 "$hour")"
+wait_until 60 waiter_runs "$B" || fail "no hook waits for the run of the session s2"
+WAITING+=("$(waiter "$B")")
+session_ends s1
+waiter_runs "$B" || fail "the end of another session ended the wait"
+session_ends s2
+wait_until 60 ended 1 || fail "the hook still waits after its session ended"
+all_silent "its session ended"
+
 # The program that starts the hook is stopped while the hook waits, and a new session's hook waits
-# for a later end: the old one, at its next look, leaves the place to it.
+# for a later end: the old one, at its next look, leaves the place to it. Claude Code gives the
+# command of hooks.json to /bin/sh. Some shells (dash on Debian and Ubuntu) stay as the parent of the
+# last command, and others become it: the third one here stays on every computer.
+# shellcheck disable=SC2016 # that shell fills it in
+printf '#!/bin/sh\neval "$2; :"\n' >"$T/staying-sh" && chmod +x "$T/staying-sh"
+command=$(hook_entries StopFailure rate_limit | "$PY" -I -c 'import json, sys; print(json.loads(sys.stdin.readline())["command"])')
 input s2 "$hour" >"$T/input"
-AP_LIMIT_STEP_S=3 bash -c 'cd "$1" && { bash "$2" <"$3" 2>"$4" & } && exec sleep 300' _ "$M" "$BIN/ap-limit-hook" "$T/input" "$T/err-1" &
-claude=$!
-WAITING+=("$claude")
-wait_until 60 waiter_runs "$B" || fail "no hook waits for the third run"
-left_over=$(waiter "$B")
-WAITING+=("$left_over")
-kill "$claude"; wait "$claude" 2>/dev/null
-newer="$$ $((EPOCHSECONDS + 9000))"
-echo "$newer" >"$DIR/limit-$B"
-gone() { ! pid_runs "$left_over"; }
-wait_until 60 gone || fail "the hook still waits after the program that started it is gone"
-[ "$(cat "$DIR/limit-$B")" = "$newer" ] || fail "a hook whose program is gone took the place of the new one"
-[ -z "$(cat "$T/err-1")" ] || fail "a hook whose program is gone says: $(cat "$T/err-1")"
+for sh in /bin/sh dash "$T/staying-sh"; do
+  command -v "$sh" >/dev/null || continue
+  rm -f "$DIR/limit-$B"
+  # shellcheck disable=SC2016 # the bash started here fills these in
+  CLAUDE_PLUGIN_ROOT=$ROOT/plugins/ap AP_LIMIT_STEP_S=3 bash -c \
+    'cd "$1" && { "$2" -c "$3" <"$4" 2>"$5" & } && exec sleep 300' _ "$M" "$sh" "$command" "$T/input" "$T/err-1" &
+  claude=$!
+  WAITING+=("$claude")
+  wait_until 60 waiter_runs "$B" || fail "no hook waits, started by $sh"
+  left_over=$(waiter "$B")
+  WAITING+=("$left_over")
+  kill "$claude"; wait "$claude" 2>/dev/null
+  newer="$$ $((EPOCHSECONDS + 9000))"
+  echo "$newer" >"$DIR/limit-$B"
+  gone() { ! pid_runs "$left_over"; }
+  wait_until 60 gone || fail "started by $sh, the hook still waits after the program that started it is gone"
+  [ "$(cat "$DIR/limit-$B")" = "$newer" ] || fail "started by $sh, a hook whose program is gone took the place of the new one"
+  [ -z "$(cat "$T/err-1")" ] || fail "started by $sh, a hook whose program is gone says: $(cat "$T/err-1")"
+done
 
 # --- hooks/hooks.json ---
 out=$(hook_entries StopFailure rate_limit)
@@ -189,6 +280,8 @@ out=$(hook_entries StopFailure rate_limit)
   fail "hooks.json does not run ap-limit-hook in the background for a usage limit: $out"
 [[ $out =~ \"timeout\":\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -gt $((24 * 3600 + 300)) ] ||
   fail "hooks.json stops ap-limit-hook before the longest wait: $out"
+out=$(hook_entries SessionEnd "")
+[[ $out == *'${CLAUDE_PLUGIN_ROOT}/bin/ap-limit-hook'* ]] || fail "hooks.json does not run ap-limit-hook at the end of a session: $out"
 
 [ "$FAILED" = 0 ] && echo "ap-limit-hook: ok"
 exit "$FAILED"

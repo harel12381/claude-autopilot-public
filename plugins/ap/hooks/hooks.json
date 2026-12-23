@@ -18,9 +18,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/ap-limit-hook\"",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/bin/ap-limit-hook\"",
             "asyncRewake": true,
             "timeout": 90000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/bin/ap-limit-hook\""
           }
         ]
       }
