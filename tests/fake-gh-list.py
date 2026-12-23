@@ -1,5 +1,6 @@
 # A `gh ... list` for the tests' fake gh: prints the list a JSON file holds as gh prints it, and cuts
-# it without a word where gh does: at --limit (30 when there is none), and a --search at 1000.
+# it without a word where gh does: at --limit (30 when there is none), and one that GitHub's search
+# gives (gh asks it for a --search or a --label) at 1000.
 #
 #   python fake-gh-list.py <file> <the arguments of gh>     no such file: an empty list
 #
@@ -14,7 +15,9 @@ if os.path.exists(path):
     with open(path, encoding="utf-8") as f:
         items = json.load(f)
 limit = int(args[args.index("--limit") + 1]) if "--limit" in args else 30
-items = items[:min(limit, 1000) if "--search" in args else limit]
+if "--search" in args or "--label" in args:
+    limit = min(limit, 1000)
+items = items[:limit]
 if "--jq" in args:
     jq = args[args.index("--jq") + 1]
     if jq != "length, (.)":

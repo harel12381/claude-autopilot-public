@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks gh_list (plugins/ap/lib/gh-list.sh) with a fake gh that cuts a list at its --limit without a
-# word, as gh does (a --search at 1000, whatever the --limit):
+# word, as gh does (one with a --search or a --label at 1000, whatever the --limit):
 #   - a list of 900 comes whole, and nothing is said; an empty one prints nothing;
-#   - a list longer than the limit, and a search with more than 1000: exit 3, what came is printed,
-#     and the last line on stderr names the list and says where it stops;
+#   - a list longer than the limit, and a search or a label with more than 1000: exit 3, what came is
+#     printed, and the last line on stderr names the list and says where it stops;
 #   - the filter reaches gh, and what it makes is printed as it is; a failed gh: exit 1, its words.
 #
 #   bash tests/gh-list-test.sh
@@ -23,7 +23,7 @@ printf '%s\n' "$*" >"$FAKE_DIR/call"
 [ "${FAKE_LENGTH:-}" != fails ] || { echo "HTTP 502: bad gateway" >&2; exit 4; }
 limit=30
 [[ $* =~ --limit\ ([0-9]+) ]] && limit=${BASH_REMATCH[1]}
-[[ $* == *--search* ]] && [ "$limit" -gt 1000 ] && limit=1000
+[[ $* =~ --(search|label) ]] && [ "$limit" -gt 1000 ] && limit=1000
 n=$((FAKE_LENGTH < limit ? FAKE_LENGTH : limit))
 echo "$n"
 [ "$n" = 0 ] || seq "$n"
@@ -51,9 +51,11 @@ list 0
 list 99999
 [ $rc = 3 ] && [ "$(lines)" = "$GH_LIST_MAX" ] || fail "a list that was cut: exit $rc, $(lines) lines"
 tail -1 "$T/err" | grep -q "^the things: the list stops at $GH_LIST_MAX" || fail "a list that was cut does not say so: $(cat "$T/err")"
-list 1200 --search "created:>=2026-01-01"
-[ $rc = 3 ] && [ "$(lines)" = 1000 ] || fail "a search that was cut: exit $rc, $(lines) lines"
-grep -q "^the things: the list stops at 1000" "$T/err" || fail "a search that was cut does not say so: $(cat "$T/err")"
+for filter in "--search created:>=2026-01-01" "--label type:bug"; do
+  list 1200 $filter
+  [ $rc = 3 ] && [ "$(lines)" = 1000 ] || fail "$filter, cut: exit $rc, $(lines) lines"
+  grep -q "^the things: the list stops at 1000" "$T/err" || fail "$filter, cut, does not say so: $(cat "$T/err")"
+done
 
 list fails
 [ $rc = 1 ] && grep -q "HTTP 502" "$T/err" && [ ! -s "$T/out" ] || fail "a failed gh: exit $rc: $(cat "$T/out" "$T/err")"

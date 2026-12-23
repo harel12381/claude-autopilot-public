@@ -15,10 +15,10 @@ or no to each proposal. The repository is at `<CHECKOUT>`: run your commands the
 - The pull requests of the run, with their review comments (`gh pr view --comments` with the
   number of each pull request): which needed a second review round, and why.
 - The issues of the run that failed, stopped, or wait for <OWNER>, with their comments.
-- The issues opened during the run (`gh issue list --state all --limit 1000 --search
+- The issues opened during the run (`gh issue list --state all --limit 5000 --search
   "created:>=<DATE>"`): a bug a check should have caught, a failed deploy.
 - The last 3 closed `[autopilot]` run issues (none on the first run: skip this) and the open and
-  closed `[retro]` issues (`gh issue list --state all --limit 1000 --search "[retro] in:title"`): a
+  closed `[retro]` issues (`gh issue list --state all --limit 5000 --search "[retro] in:title"`): a
   lesson that comes back, and a proposal <OWNER> already said no to (do not make it again).
 
 **Look for:** a step that failed more than once; long waits (for a check, a lock, a review, a

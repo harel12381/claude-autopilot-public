@@ -47,11 +47,11 @@ Claude Code fills in the path inside the skill's text. It is not set in the shel
 `gh ... list` stops at its `--limit` (30 when it has none) and does not say so. A list that was cut
 must never look complete:
 
-- **A script** reads every list with `gh_list` of `lib/gh-list.sh`: up to 5000, or 1000 with a
-  `--search` (GitHub's search gives no more). When that may not be all, it exits 3 with a line on
-  stderr, and the script shows that line.
-- **A command in a skill, a brief or a doc** has `--limit 5000`, or `--limit 1000` with a
-  `--search`. Not needed for a search for a few words, for `--head <branch>`, and for `--limit 1`.
+- **A script** reads every list with `gh_list` of `lib/gh-list.sh`: up to 5000, or 1000 when
+  GitHub's search gives it (gh asks the search for a `--search` or a `--label`). When that may not
+  be all, it exits 3 with a line on stderr, and the script shows that line.
+- **A command in a skill, a brief or a doc** has `--limit 5000`. Not needed for a search for a few
+  words, for `--head <branch>`, and for `--limit 1`.
 
 ## The project's settings: `.claude/ap.json`
 

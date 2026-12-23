@@ -168,10 +168,10 @@ for f in "$SKILLS"/*/SKILL.md "$PLUGIN"/briefs/*.md "$PLUGIN"/docs/*.md; do
     for (i = 2; i <= n; i++) {
       sub(/`.*/, "", c[i])
       if (c[i] ~ /--search "<|--head |--limit 1( |$)/) continue
-      if (c[i] !~ (c[i] ~ /--search/ ? "--limit 1000( |$)" : "--limit 5000( |$)")) print "gh ... list" c[i]
+      if (c[i] !~ /--limit 5000( |$)/) print "gh ... list" c[i]
     }
   }')
-  [ -z "$short" ] || fail "${f#"$PLUGIN/"}: a list with no --limit 5000 (1000 with a --search): $short"
+  [ -z "$short" ] || fail "${f#"$PLUGIN/"}: a list with no --limit 5000: $short"
 done
 
 # Each helper holds one issue: a queued issue goes to a fresh helper, never to one that has an
