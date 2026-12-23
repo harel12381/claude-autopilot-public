@@ -251,7 +251,8 @@ watch_shell() { # until this run ends
 }
 WATCH=
 [ "$WATCHED" -gt 1 ] && [ "$EVERY" != 0 ] && { watch_shell </dev/null & WATCH=$!; }
-HELD_PARTS=() # the part locks this shell holds
+declare -A HELD_PARTS=() # the parts whose lock this shell holds
+free_lock() { unlock "$(part_lock "$1")"; unset "HELD_PARTS[$1]"; } # part
 # At the end, and when the run is stopped (TERM, INT, HUP): the steps that still run are stopped
 # with what runs under them before the locks are freed, so no other run starts beside them.
 stop_jobs() {
@@ -260,7 +261,7 @@ stop_jobs() {
   for j in $(jobs -p); do stop_tree "$j"; done
 }
 trap 'stop_jobs; unlock "$HEAVY"
-  for p in "${HELD_PARTS[@]}"; do unlock "$(part_lock "$p")"; done; rm -rf "$LOGS"' EXIT
+  for p in "${!HELD_PARTS[@]}"; do free_lock "$p"; done; rm -rf "$LOGS"' EXIT
 trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 
 # A step that hangs is stopped: it would hold its part's lock, and every other run of the part would
@@ -360,8 +361,10 @@ not_run() { # part: the lines of its steps' last tries that say what did NOT run
 }
 
 remember() { # part: it passed, in this checkout, now. A file that cannot be written is said at the end.
-  { printf '%s, %(%Y-%m-%d %H:%M)T\n' "${ROOT##*/}" -1 && not_run "$1"; } 2>/dev/null >"$CACHE/${KEY[$1]}" ||
-    : >"$LOGS/$1.forgot"
+  # Other runs read the file with no lock, so a whole new one takes its place.
+  local file=$CACHE/${KEY[$1]}
+  { printf '%s, %(%Y-%m-%d %H:%M)T\n' "${ROOT##*/}" -1 && not_run "$1"; } 2>/dev/null >"$file.$$" &&
+    mv -f "$file.$$" "$file" 2>/dev/null || : >"$LOGS/$1.forgot"
 }
 
 heavy_job() { # part: its heavy steps, in the background, under the heavy lock (taken here, in the
@@ -405,9 +408,9 @@ mapfile -t sorted < <(printf '%s\n' "${parts[@]}" | LC_ALL=C sort)
 for p in "${sorted[@]}"; do
   [ -n "$p" ] || continue
   t=$SECONDS
-  lock "$(part_lock "$p")" "$p"; HELD_PARTS+=("$p")
+  lock "$(part_lock "$p")" "$p"; HELD_PARTS[$p]=1
   # Another worktree's run may have checked the same code while this one waited.
-  if passed "$p"; then : >"$LOGS/$p.skipped"; unlock "$(part_lock "$p")"; else waited_since "$p" $t; fi
+  if passed "$p"; then : >"$LOGS/$p.skipped"; free_lock "$p"; else waited_since "$p" $t; fi
 done
 if [ ${#parts[@]} -gt 0 ] && [ "$(free_mb)" -lt "$LIGHT_MIN_MB" ]; then
   # Said only when it changes something: light steps that could have run beside this run's heavy
@@ -428,7 +431,7 @@ part_passed() { # part: its light and heavy steps (those it has) passed
 free_part() { # part: remembered when it passed, before its lock is freed, so a run that waits
   # for the lock then skips it
   skipped "$1" || ! part_passed "$1" || remember "$1"
-  unlock "$(part_lock "$1")"
+  free_lock "$1"
 }
 # Heavy steps start at once, but those of a part whose light steps come first: after they passed.
 for p in "${heavy_parts[@]}"; do
@@ -473,8 +476,7 @@ while [ ${#pid[@]} -gt 0 ] || [ ${#hpid[@]} -gt 0 ]; do
   [ ${#pid[@]} = 0 ] && [ ${#hpid[@]} = 0 ] || sleep 0.5
 done
 unlock "$HEAVY"
-for p in "${HELD_PARTS[@]}"; do free_part "$p"; done
-HELD_PARTS=()
+for p in "${!HELD_PARTS[@]}"; do free_part "$p"; done
 
 keep_log() { # part that failed: copies its log and its steps' last tries to $FAILED_LOGS, and prints where
   local f dir files=() old=("$FAILED_LOGS"/*/)

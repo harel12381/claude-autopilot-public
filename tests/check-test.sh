@@ -80,8 +80,12 @@ begin; FAKE_NOTE=$(printf '%s\n' "$no_phone" "a: NOTHING to see" "a: not a word"
 [ "$(grep -c "NOT" "$T/a.out")" = 1 ] || fail "more was told than what did NOT run: $(out a)"
 begin; check b a b; wait
 [ "$(told b a)" = "$no_phone" ] && [ "$(grep -c "NOT" "$T/b.out")" = 1 ] || fail "a skipped part did not tell what did NOT run: $(out b)"
+kept=$(grep -l "NOT" "$COMMON"/ap-check-cache/a-*); ln "$kept" "$T/before"
 begin; check c --force a; wait; check d a; wait
 grep -q "NOT" "$T/c.out" "$T/d.out" && fail "a new pass of a part still tells what did NOT run before: $(out c; out d)"
+# Other runs read the file of a part that passed at any moment: a new one takes its place, whole.
+[ "$kept" -ef "$T/before" ] && fail "a new pass is written into the file that other runs read"
+[ -z "$(find "$COMMON/ap-check-cache" -name "*.*")" ] || fail "a pass left its new file behind: $(ls "$COMMON/ap-check-cache")"
 
 # Light steps of two runs at the same time; one part never twice at once.
 begin; export FAKE_MEET="a/light b/light"; check a --force a; check b --force b; wait
@@ -105,14 +109,16 @@ touch "$T/gate"; wait; rm -f "$T/gate"
 [ "$(told b b)" = "b: one test did NOT run" ] || fail "what did NOT run in another run meanwhile was not told: $(out b)"
 # A light-only part's lock is freed when its light steps end, not when the run's heavy steps end:
 # run a checks a and h (h's heavy step waits at a gate); run b, started after, checks a, and ends
-# while h's heavy step still runs.
-begin; FAKE_GATE=$T/gate FAKE_GATED=h/heavy check a --force a h
+# while h's heavy step still runs. The end of run a then leaves what run b remembered of a as it is.
+begin; FAKE_GATE=$T/gate FAKE_GATED=h/heavy FAKE_NOTE="a: one test did NOT run" check a --force a h
 wait_until 60 eval 'grep -q "^a/light end" "$EV" && grep -q "^h/heavy start" "$EV"' || fail "run a did not get to h's heavy step: $(out a)"
 check b --force a
 wait_until 300 test -s "$T/b.rc" || fail "run b waited for a's lock until run a's heavy step ended: $(out b)"
 grep -q "^h/heavy end" "$EV" && fail "h's heavy step ended before run b did: $(cat "$EV")"
 touch "$T/gate"; wait; rm -f "$T/gate"
 [ "$(rc a)$(rc b)" = 00 ] || fail "the runs of a light part beside a heavy one failed: $(out a; out b)"
+check c a; wait
+[ "$(rc c)" = 0 ] && ! grep -q "NOT" "$T/c.out" || fail "the end of an older run took the place of a newer pass: $(out c)"
 
 # Heavy steps of two runs never at the same time; light steps beside them.
 begin; export FAKE_SLEEP=2 FAKE_MEET="h/heavy m/light"; check a --force h; check b --force m; wait
