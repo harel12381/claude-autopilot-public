@@ -194,6 +194,8 @@ differ.
 
   Then start every shell command with `cd <the full path of your worktree> &&`, and give Read,
   Edit and Write full paths inside it.
+- **Never `git stash`.** Worktrees share one stash list, and `stash pop` takes the newest entry,
+  which may be another helper's. To run the old code, copy the file aside and back, or commit first.
 - **Checks.** The project's check may run its heavy steps one at a time on this computer, so it
   may wait for another helper's check. Run it in the background and wait for it with `Monitor`.
   Never run the project's full test suites outside `<CHECK>`.
