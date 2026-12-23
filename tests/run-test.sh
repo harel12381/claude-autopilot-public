@@ -19,6 +19,8 @@
 #     once, and the hook's exit code (3: the disk is low) comes back, also from end;
 #   - preflight: its hook runs in the main checkout, and its lines and exit code come back;
 #   - with no hooks set, every step still works and says there is nothing to do;
+#   - the session that leads a run is written down by start, alive and hold, only inside Claude
+#     Code; end, and a start that finds a run not seen for a day, delete all of the run's files;
 #   - the stop-in commands work through ap-run (tests/run-stop-test.sh tests them), and end
 #     clears the stop-in time.
 set -uo pipefail
@@ -30,6 +32,7 @@ stop_holder() { # pid: of Git Bash, or of Windows
   kill "$1" 2>/dev/null || taskkill //F //PID "$1" >/dev/null 2>&1 || true
 }
 trap 'for p in "${HOLDERS[@]}"; do stop_holder "$p"; done; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
+unset CLAUDE_CODE_SESSION_ID # of the session this test runs in
 FAILED=0
 fail() { echo "run-test: $*" >&2; FAILED=1; }
 M=$T/main
@@ -113,6 +116,22 @@ called "preview-slot main clear" && called "agent-cleanup main" || fail "with no
 head -1 "$T/trees" | grep -qw "ap-2" || fail "the last run's end removed ap-2 before it stopped the test runs: $(cat "$T/trees")"
 grep -q "ap-[23]" "$T/calls" && fail "with no other run, the end stopped slot previews one by one as well as with clear"
 tail -1 "$T/out" | grep -qxF "other runs: none" || fail "the end does not say no other run goes on: $(cat "$T/out")"
+
+# The Claude session that leads a run, and the run's own files.
+files() { (cd "$common/ap-autopilot" && ls | grep -F -- "-$1" | paste -sd' ' -); } # run id
+leader() { cat "$common/ap-autopilot/session-$1" 2>/dev/null; }
+CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out")
+[ "$(leader "$S")" = s1 ] || fail "start did not write down its session: '$(leader "$S")'"
+run alive "$S"; [ "$(leader "$S")" = s1 ] || fail "alive outside Claude Code changed the session: '$(leader "$S")'"
+CLAUDE_CODE_SESSION_ID=s2 run alive "$S"; [ "$(leader "$S")" = s2 ] || fail "alive did not write down the new session: '$(leader "$S")'"
+CLAUDE_CODE_SESSION_ID=s3 run hold "$S" 4; [ "$(leader "$S")" = s3 ] || fail "hold did not write down the new session: '$(leader "$S")'"
+run stop-in "$S" 30 && echo 1 >"$common/ap-autopilot/limit-$S"
+run end "$S"; [ -z "$(files "$S")" ] || fail "the end left files of its run: $(files "$S")"
+CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out") && run stop-in "$S" 30
+backdate "$common/ap-autopilot/run-$S" $((25 * 60))
+run start && N=$(<"$T/out")
+[ -z "$(files "$S")" ] || fail "start left files of a run not seen for a day: $(files "$S")"
+run end "$N"
 
 # A run whose manager session was closed 13 hours ago does not go on; alive makes it go on.
 run start && C=$(<"$T/out") && run start && D=$(<"$T/out")

@@ -60,7 +60,9 @@ The plugin is the same in every project. What is only one project's lives in the
 - **A board needs the `project` scope.** When `.claude/ap.json` has a `board`, `gh project` needs
   it: `gh auth refresh -s project`. Without it, each board step fails; the run writes one line on
   its issue and goes on.
-- **Leave the computer on.** The run lives in that session. A scheduled run (`/ap:schedule`) starts
+- **Leave the computer on, and the session open.** The run lives in that session. After a usage
+  limit it goes on by itself, 5 minutes after the limit's end (not after a weekly limit that ends
+  on another day). A scheduled run (`/ap:schedule`) starts
   its own session in bypass permissions, so that mode must have been accepted once.
 - **Messages on the phone:** the run sends them with `ap-notify`, through the command in
   `hooks.notify`. Without one, the message is only printed.
@@ -138,6 +140,10 @@ the helpers out of each other's way:
 - **Helpers push after every commit.** A usage limit can cut a run off in the middle of an issue.
   With the branch on `origin`, a fresh helper goes on from it. The push is `ap-git-sync push`, in
   the foreground: a push that fails stops the helper, instead of hiding in a background log.
+- **A hook wakes the run after a usage limit** (`ap-limit-hook`), not a timer of the manager. At
+  its limit the manager cannot answer, so a background command that ends then is refused, and its
+  notice does not come again. The hook needs no answer: Claude Code runs it when the limit stops
+  an agent, and it wakes the session once the limit is over. It costs nothing while all goes on.
 - **Helpers wait with `Monitor`, never by ending their message.** The end of a helper's message
   is its report. A helper that ends its message to wait for a background check gives the manager
   half a report, and must be sent back.

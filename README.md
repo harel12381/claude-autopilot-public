@@ -216,6 +216,19 @@ agent is told to add it. On Windows, stopping a background task ends only its sh
 `ap-background`, a dev server keeps running after its task is stopped. `background_wrap` in
 `.claude/ap.json` sets the project's own list (`[]` turns the hook off). The hook needs no setup.
 
+## The hook: a run goes on after a usage limit
+
+When a usage limit stops a run, a second hook waits for the limit's end and wakes the run's session
+5 minutes after it. Then the run goes on, with nobody at the computer. It needs no setup, and does
+nothing in a session that leads no run.
+
+What only you can do:
+
+- Leave the computer on and the session open. A computer that sleeps wakes the run when it is on
+  again.
+- After a limit that ends on another day (a weekly limit), start the run again yourself: the hook
+  does not wait that long.
+
 ## Turning a part off
 
 Every part except the check is optional. Leave its key out of `.claude/ap.json` (or answer "none"

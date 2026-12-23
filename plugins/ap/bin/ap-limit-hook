@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# The plugin's StopFailure hook for a usage limit (hooks/hooks.json): when the limit stops the
+# manager of a run or one of its helpers, it waits until the limit is over and wakes the manager,
+# so the run goes on with nobody at the computer. A background command cannot do that: one that
+# ends during the limit is refused with the rest, and its notice does not come again.
+#
+#   ap-limit-hook < hook-input.json
+#
+# Claude Code runs it in the background (asyncRewake) and wakes the session only when it exits
+# with 2, with the words on stderr. Every other way out is 0: another code 2 (bash is too old, no
+# git repository) would wake a session that is still at its limit, again and again.
+#
+# It waits only in the session that leads a run that goes on (`ap-run` keeps it in
+# session-<run>); a helper has the session id of its manager. The limit stops the manager and
+# each helper, so the hook runs several times: the newest one waits, and the others end when they
+# see its process id in limit-<run>. It also ends when the run ends or another session leads it.
+#
+# It wakes the manager 5 minutes after the limit's end (lib/usage-limit.sh reads it from the
+# message): when the app or the terminal goes on by itself at the end, that comes first. It looks
+# at the clock every 30 seconds, since a long sleep stands still while the computer sleeps.
+set -uo pipefail
+WAKE=
+trap '[ -n "$WAKE" ] || exit 0' EXIT
+LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
+MARGIN=${AP_LIMIT_MARGIN_S:-300} STEP=${AP_LIMIT_STEP_S:-30}
+# shellcheck source=plugins/ap/lib/require.sh
+source "$LIB/require.sh"
+# shellcheck source=plugins/ap/lib/run-dir.sh
+source "$LIB/run-dir.sh" # DIR, going_on, session_file, limit_file
+# shellcheck source=plugins/ap/lib/usage-limit.sh
+source "$LIB/usage-limit.sh" # limit_left
+
+input=$(cat)
+field() { # name: the text of a field of the hook's input, up to a quote inside it
+  local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)"
+  if [[ $input =~ $re ]]; then printf '%s' "${BASH_REMATCH[1]}"; fi
+}
+leads() { [ "$(cat "$(session_file "$1")" 2>/dev/null)" = "$session" ]; } # run id: this session leads it
+waits() { [ "$(cat "$(limit_file "$run")" 2>/dev/null)" = $$ ]; } # this process is the one that waits
+
+session=$(field session_id) run=
+[ -n "$session" ] || exit 0
+for f in "$DIR"/run-*; do
+  id=${f##*/run-}
+  if going_on "$id" && leads "$id"; then run=$id; fi
+done
+[ -n "$run" ] || exit 0
+
+now=$EPOCHSECONDS
+printf -v today '10#%(%H)T * 3600 + 10#%(%M)T * 60 + 10#%(%S)T' "$now" "$now" "$now" # 10#: 08 is 8
+left=$(limit_left "$(field last_assistant_message)" $((today))) || exit 0
+over=$((now + left))
+
+echo $$ >"$(limit_file "$run")"
+while [ "$EPOCHSECONDS" -lt $((over + MARGIN)) ]; do
+  sleep "$STEP"
+  waits && leads "$run" || exit 0
+done
+waits && leads "$run" || exit 0
+rm -f "$(limit_file "$run")"
+printf 'The usage limit was over at %(%H:%M)T. You lead the run %s. When it already goes on, do nothing. ' "$over" "$run" >&2
+echo "Else go on now, as \"After a usage limit\" (section 1 of the ap:run skill) says. Do not wait for the owner." >&2
+WAKE=yes
+exit 2

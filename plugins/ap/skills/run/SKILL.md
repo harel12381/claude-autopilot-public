@@ -258,6 +258,21 @@ other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0
   `(branch <name>)`), unless the owner named it in the arguments, or it is
   `(stopped in the middle)`: its helper goes on from the branch.
 
+**After a usage limit, the run goes on by itself.** The timer for it is on from the start of the
+run: you start nothing and stop nothing. When a usage limit stops you or a helper, a hook of the
+plugin (`ap-limit-hook`) waits for the limit's end and wakes you 5 minutes after it. Start no
+background command for this: one that ends during the limit does not wake you. When the hook
+wakes you:
+
+- All goes on already (the app or the owner was first): do nothing.
+- Else go on now. Do not wait for a message from the owner. `ap-run alive <run id>`, and for each
+  helper that was cut off: "The helper was cut off" (step 4).
+- What you had in the background may have ended with no notice. Look at each one, and at
+  `ap-run stop-left <run id>`: `up` means stop now, a time left means start `stop-wait` again.
+
+The hook does not wait for a limit that ends on another day (a weekly one). That run goes on when
+the owner writes, or with `/ap:run` later.
+
 ## 2. The list
 
 ```bash
@@ -455,8 +470,8 @@ ap-qa`), and only when at most one helper runs (its browsers on a busy computer 
 for nothing); otherwise wait for that moment. After the last deploy of the run, when no helper
 runs. `ap-qa` waits by itself while a deploy holds the deploy lock.
 
-**The helper was cut off** (usage limit, a crash, no report): when the session goes on, look at
-what it left (`git status`, `gh pr list --head <branch>`,
+**The helper was cut off** (a usage limit, see the end of step 1; a crash; no report): when the
+session goes on, look at what it left (`git status`, `gh pr list --head <branch>`,
 `git log origin/<main>..origin/<branch> --oneline`), then start a fresh helper for the same issue. The brief already tells it to go on from the
 branch.
 
