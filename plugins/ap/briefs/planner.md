@@ -22,8 +22,8 @@ when it is in <LIST> (and the run issue, for the summary). Every other open issu
 **Leave alone** (skip, and change nothing on it, even when it is in the list): an issue with
 `status:in-progress`, `status:waiting-for-owner`, `status:needs-decision`, `status:blocked`,
 `status:later`, `type:decision`, `tracking` or `inbox`; one with an open pull request
-(`gh pr list --state open --limit 5000 --json number,headRefName,body --jq '.[] | "#\(.number) \(.headRefName) \([.body | scan("(?i)(?:closes|refs) #[0-9]+")] | join(" "))"'`:
-its branch is `<type>/<n>-...`, or its text says `Closes #<n>` or `Refs #<n>`); and any
+(`gh pr list --state open --limit 5000 --json number,headRefName,body --jq '.[] | "#\(.number) \(.headRefName) \([.body | scan("(?i)(?:closes|refs) #[0-9]+(?:(?:,| and|, and) *#[0-9]+)*")] | join(" "))"'`:
+its branch is `<type>/<n>-...`, or its text says `Closes #<n>` or `Refs #<n>`, maybe with more numbers after it); and any
 `[autopilot]` run issue. These are <OWNER>'s questions, notes, or another agent's work.
 
 **Do these six, in this order**
