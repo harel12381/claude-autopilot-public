@@ -99,7 +99,7 @@ grep -q "ap-2" "$T/calls" && fail "the end of a run touched the preview of ap-2,
 called "preview-slot main clear" && fail "the end of a run stopped every slot preview while another run goes on"
 called "agent-cleanup main --older-than 90" || fail "with another run going on, the cleanup was not --older-than 90: $(cat "$T/calls")"
 grep -qw "ap-1" < <(head -1 "$T/trees") || fail "the end removed ap-1 before it stopped the test runs: $(cat "$T/trees")"
-grep -qxF "other runs: $B" < <(tail -1 "$T/out") || fail "the end does not name the run that goes on: $(cat "$T/out")"
+[ "$(tail -1 "$T/out")" = "other runs: $B" ] || fail "the end does not name the run that goes on: $(cat "$T/out")"
 
 # The last run ends: a worktree with work not committed stays; then everything is cleaned up.
 run hold "$B" 3
@@ -115,10 +115,10 @@ grep -q "kept the worktree ap-3: .*not committed" "$T/err" || fail "a kept workt
 called "preview-slot main clear" && called "agent-cleanup main" || fail "with no other run, the end did not clean up everything: $(cat "$T/calls")"
 grep -qw "ap-2" < <(head -1 "$T/trees") || fail "the last run's end removed ap-2 before it stopped the test runs: $(cat "$T/trees")"
 grep -q "ap-[23]" "$T/calls" && fail "with no other run, the end stopped slot previews one by one as well as with clear"
-grep -qxF "other runs: none" < <(tail -1 "$T/out") || fail "the end does not say no other run goes on: $(cat "$T/out")"
+[ "$(tail -1 "$T/out")" = "other runs: none" ] || fail "the end does not say no other run goes on: $(cat "$T/out")"
 
 # The Claude session that leads a run, and the run's own files.
-files() { (cd "$common/ap-autopilot" && find . -name "*-$1*" | sed 's|^\./||' | sort | paste -sd' ' -); } # run id
+files() { (cd "$common/ap-autopilot" && shopt -s nullglob && echo *-"$1"*); } # run id
 leader() { cat "$common/ap-autopilot/session-$1" 2>/dev/null; }
 CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out")
 [ "$(leader "$S")" = s1 ] || fail "start did not write down its session: '$(leader "$S")'"

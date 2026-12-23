@@ -15,7 +15,7 @@ echo "check.sh: bash -n: ok (${#files[@]} files)"
 
 not_run=
 if command -v shellcheck >/dev/null; then
-  shellcheck -x -s bash "${files[@]}" || { echo "check.sh: shellcheck found problems" >&2; exit 1; }
+  shellcheck "${files[@]}" || { echo "check.sh: shellcheck found problems" >&2; exit 1; }
   echo "check.sh: shellcheck: ok"
 else
   not_run=", but shellcheck did NOT run: install it (brew or apt install shellcheck) and check again"

@@ -72,14 +72,16 @@ grep -q "^a: passed (" "$T/h.out" && grep -q "^b: passed before ([^,]*, [0-9-]* 
 cp "$T/ap.json" "$R/.claude/ap.json"
 
 # What did NOT run is told, when the part passes and when it is skipped after that: only the lines that
-# start with the part's own name and have the word NOT. A new pass without such a line ends it.
+# start with the part's own name and have the word NOT. The last line names the part. A new pass without
+# such a line ends it.
 no_phone="a: the tests on a phone did NOT run: no phone here."
-told() { grep -A1 "^$2: passed" "$T/$1.out" | sed 1d | grep NOT; } # run, part: the line under its result
+partly="All checks passed, but something did NOT run in a (above)."
+told() { grep -A1 "^$2: passed" "$T/$1.out" | sed 1d; } # run, part: the line under its result
 begin; FAKE_NOTE=$(printf '%s\n' "$no_phone" "a: NOTHING to see" "a: not a word" "some a: NOT at the start") check a --force a b; wait
 [ "$(rc a)$(told a a)" = "0$no_phone" ] || fail "a part that passed did not tell what did NOT run: $(out a)"
-[ "$(grep -c "NOT" "$T/a.out")" = 1 ] || fail "more was told than what did NOT run: $(out a)"
+[ "$(grep "NOT" "$T/a.out")" = "$no_phone"$'\n'"$partly" ] || fail "not only what did NOT run was told, and in the last line: $(out a)"
 begin; check b a b; wait
-[ "$(told b a)" = "$no_phone" ] && [ "$(grep -c "NOT" "$T/b.out")" = 1 ] || fail "a skipped part did not tell what did NOT run: $(out b)"
+[ "$(told b a)" = "$no_phone" ] && [ "$(tail -1 "$T/b.out")" = "$partly" ] || fail "a skipped part did not tell what did NOT run: $(out b)"
 kept=$(grep -l "NOT" "$COMMON"/ap-check-cache/a-*); ln "$kept" "$T/before"
 begin; check c --force a; wait; check d a; wait
 grep -q "NOT" "$T/c.out" "$T/d.out" && fail "a new pass of a part still tells what did NOT run before: $(out c; out d)"

@@ -124,9 +124,9 @@ again what passed; `ap-check --stats` sums up the log of every run. A part that 
 end of its log, and the path of all of it (`.git/ap-check-failed/`, the newest 20). Exit 0 only
 when every part passed.
 
-A step that passes without a test it should have run (no phone, no emulator) says so in a line that
-starts with its part's name and has the word `NOT`: `app: the tests on a phone did NOT run: no phone
-here.` `ap-check` prints that line under the part's result, also when it skips the part later.
+Of a part that passes, `ap-check` shows only the lines that say a test did not run on this computer
+(`app: the tests on a phone did NOT run: no phone here.`), also when it skips the part later. How a
+step writes such a line: `check_parts` in `CONTRACT.md`.
 
 `ap-deploy` is how a run deploys: in the main checkout, on the main branch, clean and equal to
 origin, it runs the check, then the `deploy` command only when the check passed. The deploy

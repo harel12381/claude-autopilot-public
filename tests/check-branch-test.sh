@@ -54,14 +54,14 @@ gone() { # folder name: removed as a folder and as a worktree
 run good; rc=$?
 [ $rc = 0 ] || fail "a passing check: exit $rc ($(cat "$T/err"))"
 called "check check-good" || fail "the check did not run in check-good: $(cat "$T/calls")"
-grep -q "good: the check passed" < <(tail -1 "$T/out") || fail "the last line does not say it passed: $(cat "$T/out")"
+[[ $(tail -1 "$T/out") == *"good: the check passed"* ]] || fail "the last line does not say it passed: $(cat "$T/out")"
 gone check-good
 [ "$(git -C "$M" branch --show-current)" = develop ] || fail "the main checkout left its branch"
 [ -z "$(git -C "$M" status --short)" ] || fail "the main checkout has changes: $(git -C "$M" status --short)"
 
 run bad; rc=$?
 [ $rc = 5 ] || fail "a failing check: exit $rc, not the check's 5"
-grep -q "bad: the check failed (exit 5)" < <(tail -1 "$T/out") || fail "the last line does not say it failed: $(cat "$T/out")"
+[[ $(tail -1 "$T/out") == *"bad: the check failed (exit 5)"* ]] || fail "the last line does not say it failed: $(cat "$T/out")"
 gone check-bad
 
 run fix/1-slash; rc=$?

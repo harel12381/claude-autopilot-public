@@ -87,7 +87,9 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
   (`run_in_background: true`) when it takes long, alone in its own command. Never merge when it
   fails: fix the cause, commit, push, and run it again. When it is `ap-check`, a failing part
   prints the end of its log and the path of its full log, and `ap-check <part>` checks that part
-  alone while you fix it.
+  alone while you fix it. Of a part that passes it shows only the lines `<part>: ... NOT ...`: a test
+  you write that cannot run on every computer prints one (`<part>: the tests on a phone did NOT run:
+  <why>`), or nobody sees that it was left out.
 - **How to wait for a background command:** with the `Monitor` tool (an until-loop on the
   command's output file), never by ending your message. The end of your message is your last
   report: the manager reads it as your result. Your last message comes only with one of the

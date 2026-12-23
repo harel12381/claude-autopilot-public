@@ -29,7 +29,7 @@ in the arguments: ask for it in one line, and stop; their next message is the li
   ```
   `<folder>`: where the project's `CLAUDE.md` says worktrees go; else
   `<main checkout>/.claude/worktrees/quick-<YYYYMMDD-HHMM>`. Run `hooks.check_setup` in it when it
-  is set. Do all the work there.
+  is set. Do all the work there. Never `git stash`: all worktrees share one stash list.
 - Put every point of the list in your task list, in its order. Do not ask the owner to confirm it.
 - A point that names an issue (`#47`): `ap-claim take 47`. Someone else holds it: leave the point
   out, and say so at the end.
