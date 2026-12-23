@@ -267,16 +267,18 @@ has reset. Continue the task ..."):
 
 1. **This chat knows nothing of the run** (it began after a `/clear`), or the last step of the run
    is done: do nothing.
-2. **A stop comes first.** Did the owner send one: in this chat, also in a message that the limit
+2. `ap-run alive <run id>` (not after `ap-run end`): the hook counts the wakes that nobody answered.
+3. **A stop comes first.** Did the owner send one: in this chat, also in a message that the limit
    left with no answer, or as `**Stop:**` on the run issue? Or does `ap-run stop-left <run id>`
-   say `up`? Then do that stop ("Stopping a run") before anything else. Each helper that the limit
-   cut off gets the words of the stop, never "Go on". A stop that is not due yet (`STOP AFTER`,
-   `STOP IN` with time left) goes on counting: start `stop-wait` again, and go on with 3.
-3. `ap-run alive <run id>`. When all goes on already (another wake or the owner was first): do
-   nothing more.
-4. Else go on now. Do not wait for a message from the owner. For each helper, reviewer or other
-   agent that was cut off: "The helper was cut off" (step 4).
-5. What you had in the background may have ended with no notice: look at each one.
+   say `up`? Then do the newest of them ("Stopping a run") before anything else.
+   - Each helper that the limit cut off gets the words of the stop, never "Go on".
+   - After a stop that lets agents finish, 5 and 6 still count for the ones with work left.
+   - A stop that is not due yet (`STOP AFTER`, `STOP IN` with time left) goes on counting: start
+     `stop-wait` again, and go on with 4.
+4. When all goes on already (another wake or the owner was first): do nothing more.
+5. Else go on now. Do not wait for a message from the owner. For each helper, reviewer or other
+   agent that was cut off: "The helper was cut off" (step 4 of the run).
+6. What you had in the background may have ended with no notice: look at each one.
 
 The hook does not wait for a limit that ends more than 24 hours later (its message names a day, as
 a weekly one can). It also stops after 10 wakes in a row that the server refused. Then the run goes

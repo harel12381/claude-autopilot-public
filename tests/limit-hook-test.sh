@@ -92,8 +92,8 @@ session_ends() { # session: Claude Code runs the hook for it, at `/clear` for ex
     fail "the end of the session $1: exit $(cat "$T/rc-end" 2>/dev/null || echo "none, it waits"), words: $(cat "$T/err-end")"
   rm -f "$T/rc-end"
 }
-wakes() { # what for: a limit of the session s1 that is over wakes it
-  hook "$M" "$(input s1 "$over")"; local rc=$?
+wakes() { # what for, [session, else s1]: a limit of that session that is over wakes it
+  hook "$M" "$(input "${2:-s1}" "$over")"; local rc=$?
   [ $rc = 2 ] || fail "$1: exit $rc, not 2: $(cat "$T/err")"
 }
 over=$(message 0) hour=$(message 3600)
@@ -132,8 +132,8 @@ part=${skill#*"**After a usage limit"}
 part=${part%%"## 2. "*}
 before "the run skill" "$part" "Claude Code itself" "A stop comes first" # its own wake gets the same steps
 before "the run skill" "$part" "knows nothing" "A stop comes first"
-before "the run skill" "$part" "A stop comes first" "ap-run alive"
-before "the run skill" "$part" "A stop comes first" "was cut off"
+before "the run skill" "$part" "ap-run alive" "A stop comes first" # a stop ends the wakes in a row too
+before "the run skill" "$part" "A stop comes first" "The helper was cut off"
 cut_off=${skill#*"**The helper was cut off**"}
 before "the run skill, a helper that was cut off" "${cut_off%%"## "*}" "stop" "SendMessage"
 run s1 stop-in "$A" 30 >/dev/null
@@ -141,7 +141,7 @@ wakes "a run with a stop-in time that is not up"
 grep -qF "go on now" "$T/err" || fail "with 30 minutes left, the words do not say to go on: $(cat "$T/err")"
 echo "$((EPOCHSECONDS - 1860)) $((EPOCHSECONDS - 60))" >"$DIR/stop-$A" # its time came during the limit
 wakes "a run with a stop-in time that is up"
-grep -qF "stop it at once" "$T/err" || fail "with the stop-in time up, the words do not say to stop: $(cat "$T/err")"
+before "the words, with the stop-in time up" "$(cat "$T/err")" "stop from the owner" "stop the run at once" # a newer one wins
 grep -qF "go on now" "$T/err" && fail "with the stop-in time up, the words say to go on: $(cat "$T/err")"
 run s1 stop-clear "$A"
 
@@ -223,9 +223,22 @@ echo "$dead $((EPOCHSECONDS - 60))" >"$DIR/limit-$A"
 wakes "a limit after a hook that was killed"
 backdate "$DIR/session-$A" 50
 AP_LIMIT_MARGIN_S=1 wakes "a limit 50 minutes after ap-run end" # it looks at least once while it waits
-[ -n "$(find "$DIR/session-$A" -mmin +49)" ] || fail "a wake after ap-run end started the hour again"
 backdate "$DIR/session-$A" 61
 silent "a limit an hour after ap-run end" "$M" "$(input s1 "$over")"
+
+# The closing steps meet a limit of 3 hours: the hour does not pass while the hook waits, so a wake
+# that is refused is not the last one. There are 10 of them, and nothing starts that count again.
+rm -f "$T"/rc-* "$T"/err-* "$DIR/wakes-$A"
+backdate "$DIR/session-$A" 50
+wait_in_background 1 "$(input s1 "$(message 10800)")"
+wait_until 60 waiter_runs "$A" || fail "no hook waits in the closing steps"
+backdate "$DIR/session-$A" 180
+closing() { [ -n "$(find "$DIR/session-$A" -mmin -60)" ]; }
+wait_until 60 closing || fail "the hour after ap-run end passes while the hook waits"
+session_ends s1
+wait_until 60 ended 1 || fail "the hook still waits after the session with the closing steps ended"
+for n in 1 2 3 4 5 6 7 8 9 10; do wakes "wake $n after ap-run end"; done
+silent "wake 11 after ap-run end" "$M" "$(input s1 "$over")"
 
 rm -f "$T"/rc-* "$T"/err-*
 B=$(run s1 start)
@@ -246,6 +259,19 @@ waiter_runs "$B" || fail "the end of another session ended the wait"
 session_ends s2
 wait_until 60 ended 1 || fail "the hook still waits after its session ended"
 all_silent "its session ended"
+# A session that led two runs: the one that goes on is woken, also when the newer one is over, and
+# the session's end ends the waits of both, however old.
+N=$(run s2 start)
+[[ $N > $B ]] || fail "the second run $N does not come after $B"
+run s2 end "$N" >/dev/null
+wakes "a limit of the run that goes on, beside a newer one that ended" s2
+grep -qF "$B" "$T/err" || fail "with a newer run that ended, the words do not name the run that goes on: $(cat "$T/err")"
+rm -f "$DIR/wakes-$B"
+echo "1 1" | tee "$DIR/limit-$N" >"$DIR/limit-$B"
+for f in "$DIR/session-$B" "$DIR/session-$N"; do backdate "$f" $((13 * 60)); done
+session_ends s2
+[ -z "$(ls "$DIR"/limit-* 2>/dev/null)" ] || fail "the end of the session left a wait: $(ls "$DIR"/limit-*)"
+run s2 alive "$B"
 
 # The program that starts the hook is stopped while the hook waits, and a new session's hook waits
 # for a later end: the old one, at its next look, leaves the place to it. Claude Code gives the
