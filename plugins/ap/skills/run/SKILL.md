@@ -379,6 +379,7 @@ For each issue, in order:
    Do not check on it, do not do part of its work.
    - It reports `ready #<PR>` when its pull request waits for the merge: do the review and the
      check (section 4c), then send it `MERGE TURN` (SendMessage), and wait for its last report.
+     With `merge changed by hand`: section 4b, "Merges, one at a time".
    - **A report with no result word** (`merged`, `needs-owner`, `needs #M`, `blocked`,
      `nothing-to-do`, `held #<N>`, `failed`, `stopped`, `ready #<PR>`): the helper stopped too early. Send it back at once
      (SendMessage): `Go on: wait for your background command with Monitor, and finish the
@@ -533,8 +534,8 @@ worktree (`ap-<s>`, or `ap-<s>b` of a queue) is not there yet (a new worktree wi
 caches takes space), `--min-free-gb 5` when it is already there. The project's part may set other numbers. Exit 3:
 start no new helper now. When none runs: step 1, "Exit 3 while no helper runs". When the cleanup
 prints that the disk or memory fell by a few GB since its last run, write that line on the run
-issue. After such a fall, start no new helper until a helper ends only when it was memory that
-fell, or when less than 30 GB of disk are free.
+issue. When memory fell, or the disk fell and less than 30 GB of it are free, start no new helper
+until a helper ends.
 Never run the cleanup without `--older-than` while a helper runs: it would stop that helper's
 test run.
 
@@ -550,12 +551,12 @@ Only one helper merges at a time, so every branch is checked on top of everythin
 it; `ap-git-sync merge` and `ap-check` refuse a branch that is behind main.
 
 A helper that reports `merge changed by hand` keeps the merge turn, until it merged or got
-`NO MERGE` (only a `P0`'s pull request goes before it). Send the same reviewer only that merge
-commit and those files (SendMessage): `PR #<PR> was merged with <main> after your review, and code
-was changed by hand in <the files>. Read only that: in the merge commit (git show --remerge-diff),
-and in every commit after it. Write a new comment, and end with one line as before.` `approve`:
-send `MERGE TURN` again. `changes`: as in section 4c, step 2; when the reviewer then approves, send
-`MERGE TURN` again at once. It counts as a round of fixes.
+`NO MERGE` (only a `P0`'s pull request goes before it). Send the same reviewer only that merge commit
+and those files (SendMessage), before any other review that waits: `PR #<PR> was merged with
+<main> after your review, and code was changed by hand in <the files>. Read only that: in the
+merge commit (git show --remerge-diff), and in every commit after it. Write a new comment, and end
+with one line as before.` `changes`: as in section 4c, step 2; it counts as a round of fixes.
+`approve`, now or after the fixes: send `MERGE TURN` again at once.
 
 **Long check waits.** The project's check may run its heavy steps one at a time, so a helper's
 check can wait for another's. When a helper reports long waits, write them on the run issue.
@@ -633,10 +634,10 @@ second look from a **fresh reviewer agent** that did not see the work, before it
      and keep its answer. From then on this run uses no batches (section 4d): every pull request
      takes its helper's merge turn. Write that in one line on the run issue.
    - Main passes: the branch is the cause. Send the helper (SendMessage): `REVIEW CHANGES on PR
-     #<PR>. The check failed on your branch: <the failing part and its last lines>. Fix it, run
-     the check, push with ap-git-sync, then report ready #<PR> again. Do not merge.` This counts
-     as a round of fixes. When it reports `ready` again: the same reviewer checks the new commits
-     (step 2), then this step again.
+     #<PR>. The check failed on your branch: <the failing part, its last lines, and the path of its
+     full log when the check names one>. Fix it, run the check, push with ap-git-sync, then report
+     ready #<PR> again. Do not merge.` This counts as a round of fixes. When it reports `ready`
+     again: the same reviewer checks the new commits (step 2), then this step again.
 4. **After 2 rounds of fixes** that still do not pass (the review still asks for changes, or the
    check still fails): do not merge. One case gets a third round: the reviewer's last line ends
    `all new from the last fix` (the helper fixed every earlier point, and only the last fix's new
@@ -678,13 +679,12 @@ once, and then merged into main. Their helpers do not run the merge turn's check
    line per branch:
    - `passed <branch>`: checked with the ones before it. Step 3.
    - `conflict <branch>`: it does not merge cleanly. It leaves the batch: send its helper
-     `MERGE TURN` as in section 4b (it merges main, solves the conflict, runs the check, merges),
-     after this batch is merged.
+     `MERGE TURN` as in section 4b, after this batch is merged.
    - `breaks <branch>`: the check fails with it. Send its helper: `REVIEW CHANGES on PR #<PR>.
      The check of a batch failed once your branch was merged on the latest main: <the failing
-     part and its last lines>. Merge the latest main into your branch, fix the cause, run the
-     check, push with ap-git-sync, then report ready #<PR> again. Do not merge.` It counts as a
-     round of fixes (section 4c, step 4).
+     part, its last lines, and the path of its full log when the check names one>. Merge the latest
+     main into your branch, fix the cause, run the check, push with ap-git-sync, then report ready
+     #<PR> again. Do not merge.` It counts as a round of fixes (section 4c, step 4).
    - `later <branch>`, `missing <branch>`: not checked; it stays in the queue for the next batch.
 
    Its exit code: 0 passed, 1 one breaks it, 3 nothing to check (every branch conflicts), 4 main

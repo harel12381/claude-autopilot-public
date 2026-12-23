@@ -121,10 +121,10 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
   - `MERGE TURN`: `ap-git-sync fetch && git merge origin/<MAIN>`, solve the conflicts (keep what
     both sides meant), and run `<CHECK>` again, even when the merge brought nothing. When the
     merge made a commit ("Already up to date." means it did not): `ap-git-sync push` (in the
-    foreground: it must pass). Then `ap-git-sync pushed`, the squash merge with
-    `ap-git-sync merge <PR>`, the closing comment, and close the issue. When you changed code by
-    hand to solve a conflict, or to make the check pass after the merge: push, do not merge, and
-    report `ready #<PR>, merge changed by hand: <the files>`.
+    foreground: it must pass). When you changed code by hand to solve a conflict, or to make the
+    check pass after the merge: push, do not merge, and report `ready #<PR>, merge changed by hand:
+    <the files>`. Else `ap-git-sync pushed`, the squash merge with `ap-git-sync merge <PR>`, the
+    closing comment, and close the issue.
   - `REVIEW CHANGES`: read the reviewer's last comment on the PR. Fix each point, or answer on
     the PR why it is wrong. A fix is new code, and an unreviewed fix brings the next round's
     bugs: every new flag, branch, loop or wait in a fix gets its own test case, and before you

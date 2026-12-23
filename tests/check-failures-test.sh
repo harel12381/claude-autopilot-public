@@ -20,7 +20,7 @@ source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/check-fake.sh"
 
 # A failing part: the end of its log, and the others pass.
-begin; FAKE_FAIL=a/light FAKE_SAY="the words of the failure" check a --force a b; wait
+begin; FAKE_FAIL=a/light FAKE_SAY=$(printf 'line %s\n' {1..100}; echo "the words of the failure") check a --force a b; wait
 [ "$(rc a)" = 1 ] || fail "a failing part did not fail the run: $(out a)"
 grep -q "^a: FAILED" "$T/a.out" && grep -q "^  the words of the failure" "$T/a.out" && grep -q "^Failed: a$" "$T/a.out" ||
   fail "a failing part did not print the end of its log: $(out a)"
@@ -29,8 +29,6 @@ grep -q "^b: passed (" "$T/a.out" || fail "the other part did not pass: $(out a)
 # Its full log is kept, and its path printed; a part that passed keeps none.
 KEPT=$COMMON/ap-check-failed
 kept() { sed -n "s/^$2: the full log: //p" "$T/$1.out"; } # run, part: the folder its line names
-rm -rf "$KEPT"
-begin; FAKE_FAIL=a/light FAKE_SAY=$(printf 'line %s\n' {1..100}) check a --force a b; wait
 dir=$(kept a a)
 [[ $dir =~ ^"$KEPT"/[0-9]{8}-[0-9]{6}-a$ ]] || fail "a failing part did not name its full log: $(out a)"
 grep -qx "  line 1" "$T/a.out" && fail "a failing part printed more than the end of its log"
@@ -39,11 +37,18 @@ for f in a.log a-light.try; do
 done
 [ -z "$(kept a b)" ] && [ "$(find "$KEPT" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] || fail "a part that passed kept a log: $(ls "$KEPT")"
 # Only the newest 20 stay, and the new one is one of them.
-for n in {10..34}; do mkdir "$KEPT/20200101-0000$n-old"; done
+mkdir "$KEPT"/20200101-0000{10..34}-old
 begin; FAKE_FAIL=a/light check a --force a; wait
 [ "$(find "$KEPT" -mindepth 1 -maxdepth 1 | wc -l)" -eq 20 ] || fail "not 20 logs are kept: $(ls "$KEPT")"
 [ -s "$(kept a a)/a.log" ] && [ -s "$dir/a.log" ] || fail "a new log was deleted: $(ls "$KEPT")"
 [ -d "$KEPT/20200101-000034-old" ] && [ ! -d "$KEPT/20200101-000010-old" ] || fail "the oldest logs were not the ones deleted: $(ls "$KEPT")"
+# Another run's folder of the same second and part is left as it is: one for each second from now on,
+# fewer than 20, so none is deleted.
+rm -rf "$KEPT"; others=()
+for n in {0..18}; do printf -v "others[$n]" '%s/%(%Y%m%d-%H%M%S)T-a' "$KEPT" $((EPOCHSECONDS + n)); done
+mkdir -p "${others[@]}"
+begin; FAKE_FAIL=a/light check a --force a; wait
+[ -s "$(kept a a)/a.log" ] && [ -z "$(find "${others[@]}" -mindepth 1)" ] || fail "a log was kept in another run's folder: $(ls "$KEPT")"
 # A log that cannot be kept is said, and the run ends as before.
 rm -rf "$KEPT"; : >"$KEPT"
 begin; FAKE_FAIL=a/light check a --force a; wait
