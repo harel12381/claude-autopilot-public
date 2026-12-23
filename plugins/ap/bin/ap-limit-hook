@@ -62,7 +62,7 @@ LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
 # shellcheck source=plugins/ap/lib/require.sh
 source "$LIB/require.sh"
 # shellcheck source=plugins/ap/lib/run-dir.sh
-source "$LIB/run-dir.sh" # DIR, FRESH_MIN, limit_file, wakes_file, pid_runs
+source "$LIB/run-dir.sh" # DIR, FRESH_MIN, limit_file, stop_file, wakes_file, pid_runs
 # shellcheck source=plugins/ap/lib/run-stop.sh
 source "$LIB/run-stop.sh" # stop_left
 # shellcheck source=plugins/ap/lib/usage-limit.sh
@@ -112,10 +112,11 @@ rm -f "$wait_file"
   printf 'The usage limit was over at %(%H:%M)T, and this chat leads the run %s. ' "$over" "$run"
   echo "When this chat knows nothing of that run, or the run's last step is done: do nothing."
   echo "First look for a stop from the owner: in this chat (also a message that got no answer), and as **Stop:** on the" \
-    "run issue. There is one: do the newest."
+    "run issue. STOPNOW wins, else the newest counts."
   if [ "$(stop_left "$run")" = up ]; then
-    echo "There is none newer than the run's stop-in time, which is up: stop the run at once (\"Stopping a run\" in the ap:run" \
-      "skill), and tell no helper to work on."
+    read -r given _ <"$(stop_file "$run")"
+    printf 'There is none after the stop-in of %(%H:%M)T, and its time is up: ' "$given"
+    echo "stop the run at once (\"Stopping a run\" in the ap:run skill), and tell no helper to work on."
   else
     echo "There is none: go on now, as \"After a usage limit\" (the end of section 1 of the ap:run skill) says, and do not" \
       "wait for the owner."

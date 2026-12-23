@@ -134,14 +134,18 @@ before "the run skill" "$part" "Claude Code itself" "A stop comes first" # its o
 before "the run skill" "$part" "knows nothing" "A stop comes first"
 before "the run skill" "$part" "ap-run alive" "A stop comes first" # a stop ends the wakes in a row too
 before "the run skill" "$part" "A stop comes first" "The helper was cut off"
+before "the run skill" "$part" "\`STOPNOW\` wins" "given last"
 cut_off=${skill#*"**The helper was cut off**"}
 before "the run skill, a helper that was cut off" "${cut_off%%"## "*}" "stop" "SendMessage"
 run s1 stop-in "$A" 30 >/dev/null
 wakes "a run with a stop-in time that is not up"
 grep -qF "go on now" "$T/err" || fail "with 30 minutes left, the words do not say to go on: $(cat "$T/err")"
-echo "$((EPOCHSECONDS - 1860)) $((EPOCHSECONDS - 60))" >"$DIR/stop-$A" # its time came during the limit
+given=$((EPOCHSECONDS - 1860))
+echo "$given $((EPOCHSECONDS - 60))" >"$DIR/stop-$A" # its time came during the limit
 wakes "a run with a stop-in time that is up"
-before "the words, with the stop-in time up" "$(cat "$T/err")" "stop from the owner" "stop the run at once" # a newer one wins
+before "the words, with the stop-in time up" "$(cat "$T/err")" "stop from the owner" "stop the run at once"
+printf -v since 'after the stop-in of %(%H:%M)T' "$given" # a stop sent after that one replaces it
+before "the words, with the stop-in time up" "$(cat "$T/err")" "STOPNOW wins" "$since"
 grep -qF "go on now" "$T/err" && fail "with the stop-in time up, the words say to go on: $(cat "$T/err")"
 run s1 stop-clear "$A"
 

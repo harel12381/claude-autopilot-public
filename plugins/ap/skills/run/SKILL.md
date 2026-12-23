@@ -270,7 +270,8 @@ has reset. Continue the task ..."):
 2. `ap-run alive <run id>` (not after `ap-run end`): the hook counts the wakes that nobody answered.
 3. **A stop comes first.** Did the owner send one: in this chat, also in a message that the limit
    left with no answer, or as `**Stop:**` on the run issue? Or does `ap-run stop-left <run id>`
-   say `up`? Then do the newest of them ("Stopping a run") before anything else.
+   say `up`? Then do it ("Stopping a run") before anything else. Of several, `STOPNOW` wins, else
+   the one that was given last (a stop-in counts from when it was given, not from when it is up).
    - Each helper that the limit cut off gets the words of the stop, never "Go on".
    - After a stop that lets agents finish, 5 and 6 still count for the ones with work left.
    - A stop that is not due yet (`STOP AFTER`, `STOP IN` with time left) goes on counting: start
