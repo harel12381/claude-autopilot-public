@@ -6,6 +6,8 @@
 #     ones given with --leave-out;
 #   - a stopped issue is one with status:in-progress whose last comment starts with
 #     **Stopped in the middle.**; while another run goes on it is left out, and says why;
+#   - an issue in progress that nobody holds and no stop left in the middle is said, with the day of
+#     its last change, whatever the label limit; one that somebody holds, here or elsewhere, is not;
 #   - an approved look-back issue is a [retro] issue with a **Decided** comment: it passes a kind
 #     or --label limit, and a --not limit can still leave it out;
 #   - the label limit: --label <l> (every --label is needed), --label <a>,<b> (either one),
@@ -80,9 +82,9 @@ issue() { # number, title, labels...
   echo "]"
 } >"$T/gh/issues.json"
 cat >"$T/gh/stopped.json" <<'EOF'
-[{"number":12,"comments":[{"body":"Took it."},{"body":"**Stopped in the middle.** The branch has the fix."}]},
- {"number":13,"comments":[{"body":"\n**Stopped in the middle.** Half done."}]},
- {"number":18,"comments":[{"body":"**Stopped in the middle.** Once."},{"body":"Went on with it."}]}]
+[{"number":12,"updatedAt":"2026-12-01T08:00:00Z","comments":[{"body":"Took it."},{"body":"**Stopped in the middle.** The branch has the fix."}]},
+ {"number":13,"updatedAt":"2026-12-02T08:00:00Z","comments":[{"body":"\n**Stopped in the middle.** Half done."}]},
+ {"number":18,"updatedAt":"2026-12-03T08:00:00Z","comments":[{"body":"**Stopped in the middle.** Once."},{"body":"Went on with it."}]}]
 EOF
 cat >"$T/gh/lookback.json" <<'EOF'
 [{"number":20,"comments":[{"body":"**Decided** (Dana, 2026-11-01)\n1. yes"},{"body":"Point 1 is half done."}]},
@@ -107,6 +109,11 @@ takes() { # name, args..., then "--", then the numbers it must list, in order
   [ "$(cat "$T/$name.rc")" = 0 ] || fail "$name: exit $(cat "$T/$name.rc"): $(cat "$T/$name.err")"
   [ "$(cat "$T/$name.nums")" = "$want" ] || fail "$name: takes '$(cat "$T/$name.nums")', not '$want': $(cat "$T/$name.out")"
 }
+nobody() { # name, the lines on issues in progress that nobody holds, "" for none
+  local got
+  got=$(grep "nobody holds" "$T/$1.out")
+  [ "$got" = "$2" ] || fail "$1: in progress, and nobody holds it: '$got', not '$2'"
+}
 says() { grep -qF -- "$2" "$T/$1.out" || fail "$1: no '$2' in: $(cat "$T/$1.out")"; }
 
 # No limit: stopped (P2, P3), the look back, then the rest by priority and number.
@@ -114,6 +121,8 @@ takes all -- 12 13 20 2 5 8 1 7 22 6
 says all "#12 P2 Stopped bug area:app (stopped in the middle)"
 says all "#20 P2 [retro] Lessons from the run of one day area:tooling (approved look back)"
 says all "#6 P3 Big app bug area:app size:L"
+FORGOTTEN="left out: #18 (in progress, but nobody holds it; last change 2026-12-03)"
+nobody all "$FORGOTTEN"
 [ "$(wc -l <"$T/gh-calls")" -eq 4 ] || fail "all: not one gh call per list: $(cat "$T/gh-calls")"
 grep -q -- "--repo o/n" "$T/gh-calls" || fail "all: gh is not asked about the repo of ap.json: $(cat "$T/gh-calls")"
 takes leave --leave-out area:map -- 12 13 20 2 8 1 7 22 6
@@ -126,6 +135,7 @@ says bugs "label limit: type:bug"
 takes bugs-app --label type:bug --label area:app -- 12 20 2 1 6
 takes app-or-map --label area:app,area:map -- 12 20 2 5 8 1 6
 says app-or-map "label limit: area:app or area:map"
+nobody app-or-map "$FORGOTTEN"
 takes not-engine --not area:engine -- 12 13 20 2 5 8 1 22 6
 takes not-tooling --not area:tooling -- 12 13 2 5 8 1 7 6
 takes together --label type:bug --label area:app,area:map --not size:L -- 12 20 2 5 1
@@ -142,14 +152,15 @@ takes mine --run "$run" -- 12 13 20 2 5 8 1 7 22 6
 # is not any more, and #22 is decided after its 100th.
 cp "$T/gh/stopped.json" "$T/gh/lookback.json" "$T"
 cat >"$T/gh/stopped.json" <<EOF
-[{"number":12,"comments":$(comments 100 "**Stopped in the middle.** Once." | sed 's/]$//'),{"body":"Went on with it."}]},
- {"number":18,"comments":$(comments 117 "**Stopped in the middle.** Half done.")}]
+[{"number":12,"updatedAt":"2026-12-04T08:00:00Z","comments":$(comments 100 "**Stopped in the middle.** Once." | sed 's/]$//'),{"body":"Went on with it."}]},
+ {"number":18,"updatedAt":"2026-12-05T08:00:00Z","comments":$(comments 117 "**Stopped in the middle.** Half done.")}]
 EOF
 echo "[{\"number\":22,\"comments\":$(comments 101 "**Decided** (Dana)")}]" >"$T/gh/lookback.json"
 takes long -- 18 22 2 5 8 1 7 20 6
+nobody long "left out: #12 (in progress, but nobody holds it; last change 2026-12-04)"
 [ "$(grep -c "^issue view" "$T/gh-calls")" = 3 ] || fail "long: not each long issue is read again: $(cat "$T/gh-calls")"
 FAKE_GH_FAIL=view list noview
-[ "$(cat "$T/noview.rc")" = 2 ] && grep -q "gh could not list stopped: HTTP 502" "$T/noview.err" ||
+[ "$(cat "$T/noview.rc")" = 2 ] && grep -q "gh could not list in_progress: HTTP 502" "$T/noview.err" ||
   fail "gh could not read an issue again: exit $(cat "$T/noview.rc"): $(cat "$T/noview.err")"
 mv "$T/stopped.json" "$T/lookback.json" "$T/gh/"
 
@@ -175,15 +186,20 @@ rm "$T/gh/prs.json"
 claim() { (cd "$M" && AP_CLAIM_USER=$1 AP_CLAIM_COMPUTER=$2 ap-claim take "${@:3}" >/dev/null) || fail "could not claim ${*:3}"; }
 claim sam pc2 5 12
 claim tester laptop 8
-claim tester test-pc 2
+claim tester test-pc 2 18
 takes held -- 13 20 2 1 7 22 6
+nobody held ""
 says held "left out: #5 (held by sam on pc2 since"
 says held "left out: #12 (stopped in the middle, held by sam on pc2 since"
 says held "left out: #8 (held by tester on laptop since"
 takes held-named 5 2 -- 2
 says held-named "left out: #5 (held by sam on pc2 since"
 says held-named "ap-claim take --force 5)"
-g -C "$M" push -q origin :refs/ap-claims/5 :refs/ap-claims/12 :refs/ap-claims/8 :refs/ap-claims/2 || fail "could not remove the claims"
+g -C "$M" push -q origin :refs/ap-claims/5 :refs/ap-claims/12 :refs/ap-claims/8 :refs/ap-claims/2 :refs/ap-claims/18 || fail "could not remove the claims"
+claim sam pc2 18
+list held-far
+nobody held-far ""
+g -C "$M" push -q origin :refs/ap-claims/18 || fail "could not remove the claim"
 g -C "$M" remote set-url origin "$T/nowhere.git"
 list noclaims
 { [ "$(cat "$T/noclaims.rc")" = 2 ] && grep -q "the claims cannot be read" "$T/noclaims.err"; } ||

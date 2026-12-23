@@ -1,5 +1,5 @@
 # The run's list of issues, for ap-list; lib/issues.py comes before this file. It reads the facts
-# on stdin (parts "@@ issues", "@@ stopped", "@@ lookback", "@@ prs", "@@ branches", "@@ others",
+# on stdin (parts "@@ issues", "@@ in_progress", "@@ lookback", "@@ prs", "@@ branches", "@@ others",
 # see bin/ap-list) and prints the list of run_list (lib/issues.py): one line per issue in the
 # order the run takes them (a group of small issues says which issues go with it), then a "left
 # out:" line for each issue it leaves out that the owner would miss, then a "not complete:" line for

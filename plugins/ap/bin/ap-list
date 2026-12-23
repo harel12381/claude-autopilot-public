@@ -28,9 +28,10 @@
 #
 # One line per issue (`#47 P2 <title> area:app size:S model:opus`, why it comes first, and the issues one
 # helper does with it: up to 3 size:S issues of one area next to each other), then a
-# "left out: #N (why)" line for each stopped or named issue it leaves out, and each one with an
-# open pull request (`open PR #M`) or a branch (`branch <name>`), then a "not complete:" line for
-# each list of GitHub that may have been cut (lib/gh-list.sh), then the label limit.
+# "left out: #N (why)" line for each stopped or named issue it leaves out, each one with an open
+# pull request (`open PR #M`) or a branch (`branch <name>`), and each one in progress that nobody
+# holds (`in progress, but nobody holds it; last change <date>`), then a "not complete:" line for each
+# list of GitHub that may have been cut (lib/gh-list.sh), then the label limit.
 # Four `gh` calls at once: the open issues, the ones in progress with their comments, the [retro] ones
 # with their comments, the open pull requests; one more for an issue with 100 comments or more
 # (lib/gh-comments.sh); and one fetch of the claims from origin. Exit 0: the list; 2: it could not
@@ -69,7 +70,7 @@ FACTS=$(mktemp)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "$FACTS" "$FACTS".*' EXIT
 trap 'exit 130' INT TERM HUP
 gh_part issues issue list --repo "$repo" --state open --json number,title,labels
-gh_part stopped issue list --repo "$repo" --state open --label status:in-progress --json number,comments
+gh_part in_progress issue list --repo "$repo" --state open --label status:in-progress --json number,updatedAt,comments
 gh_part lookback issue list --repo "$repo" --state open --search "[retro] in:title" --json number,comments
 gh_part prs pr list --repo "$repo" --state open --json number,headRefName
 gh_parts >"$FACTS"
