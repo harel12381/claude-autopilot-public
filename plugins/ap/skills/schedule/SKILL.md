@@ -87,8 +87,8 @@ ap-schedule fire <name>
   started by the schedule `<name>`. The run ends as every run does: the closing comment and the message to the
   owner's phone.
 - **Exit 3: another run goes on** (its ids on stdout). Start nothing. Find its run issue
-  (`gh issue list --state open --label tracking --search "[autopilot] in:title" --json number,url,body`,
-  the one whose body names the id) and write one comment there: `The scheduled run <name> did not
+  (`gh issue list --state open --limit 1000 --label tracking --search "[autopilot] in:title"
+  --json number,url,body`, the one whose body names the id) and write one comment there: `The scheduled run <name> did not
   start at <time>: this run still goes on.` Then
   `ap-notify "<repo name>: scheduled run did not start" "<name>: another run goes on." <its url>`.
   End there.

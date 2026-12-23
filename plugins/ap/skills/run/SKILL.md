@@ -211,7 +211,7 @@ the owner's message at once, even while a helper works.
 git status --short | head -5      # the main checkout must be clean (local .claude/ files aside)
 git switch <main> && ap-git-sync pull   # fetch and pull, one worktree at a time
 git branch --show-current         # on main
-gh pr list --state open --limit 20
+gh pr list --state open --limit 5000
 ap-run start                      # this run's id: keep it, and write it on the run issue
                                   # (a run that /ap:schedule started has its id already: no start)
 ap-claim prune                    # the claims of closed issues go (ap-claim: who holds which issue)
@@ -268,6 +268,8 @@ ap-list --run <run id> [the label limit] [the issue numbers]
 limit). It prints one line per issue, in the order to take them
 (`#47 P2 <title> area:app size:S`), then a `left out: #N (why)` line for each stopped or named
 issue it leaves out, then the label limit (`ap-list --json` names every issue left out, with why).
+A `not complete:` line says that a list of GitHub was cut, so issues are missing: write that line
+on the run issue, and go on.
 It leaves out the issues that wait for the owner, are
 blocked, in progress, later, wait for a phone check, `type:decision`, `tracking` and `inbox`. The
 project's part may name more labels to leave out: give each with `--leave-out <label>`. Exit 2:
@@ -454,8 +456,8 @@ for nothing); otherwise wait for that moment. After the last deploy of the run, 
 runs. `ap-qa` waits by itself while a deploy holds the deploy lock.
 
 **The helper was cut off** (usage limit, a crash, no report): when the session goes on, look at
-what it left (`git status`, `gh pr list`, `git log origin/<main>..origin/<branch> --oneline`),
-then start a fresh helper for the same issue. The brief already tells it to go on from the
+what it left (`git status`, `gh pr list --head <branch>`,
+`git log origin/<main>..origin/<branch> --oneline`), then start a fresh helper for the same issue. The brief already tells it to go on from the
 branch.
 
 ## 4b. A parallel run (`X<N>`)

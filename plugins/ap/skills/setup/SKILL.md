@@ -23,9 +23,9 @@ Find what the project already says, so you ask as little as you can:
   plugin needs one, and stop.
 - `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`, and whether a `develop`
   branch is there -> `main_branch` (the branch pull requests go into).
-- `gh project list --owner <repo owner> --format json` -> the boards, for `board`. `<repo owner>`
-  is the GitHub account of `repo`, the part before `/` (never the `owner` name, which is a
-  person's name). `gh project` needs the `project` scope: when it says the token lacks it, tell
+- `gh project list --owner <repo owner> --limit 5000 --format json` -> the boards, for `board`.
+  `<repo owner>` is the GitHub account of `repo`, the part before `/` (never the `owner` name, which
+  is a person's name). `gh project` needs the `project` scope: when it says the token lacks it, tell
   the owner to run `gh auth refresh -s project`, and ask about the board again after that (or
   none).
 - `.claude/ap.json`: the answers of an earlier setup.
@@ -152,8 +152,8 @@ Add it only when the owner says yes.
 
 ## 4. The labels
 
-Make the labels the commands use that the repository does not have yet: `gh label list` first,
-then for each missing one, `gh label create "<name>" --color <colour> --description "<description>"`,
+Make the labels the commands use that the repository does not have yet: `gh label list --limit 5000`
+first, then for each missing one, `gh label create "<name>" --color <colour> --description "<description>"`,
 with the values of this table. Never delete or rename a label that is there, and never change its
 colour or description. Say which ones you made.
 

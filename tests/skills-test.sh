@@ -26,6 +26,8 @@
 #     settings table names merge_batch, queue_per_slot and hooks.preflight;
 #   - every `ap-run <command>` and `ap-batch <command>` that run and the briefs name is a command
 #     of that script (its usage line);
+#   - a list from GitHub is read whole (CONTRACT.md, "A list from GitHub"): no script runs `gh ...
+#     list` but through gh_list, and each one in a skill, a brief or a doc has the limit;
 #   - each helper holds one issue: no brief, run or CONTRACT.md tells a helper to take a second
 #     issue (`QUEUE #`, `GO ON with`, `Your queue:`, `working #`), and run gives a queued issue
 #     to a fresh helper.
@@ -154,6 +156,22 @@ for script in ap-run ap-batch; do
   for c in $(cat "$SKILLS/run/SKILL.md" "$PLUGIN"/briefs/*.md | grep -oE "\`$script [a-z-]+" | cut -d' ' -f2 | sort -u); do
     [[ $usage =~ (^|[ |])$c( |$) ]] || fail "run or a brief names \`$script $c\`, which is not a command of $script ($usage)"
   done
+done
+
+# A list from GitHub: gh stops at its --limit without a word.
+raw=$(cd "$PLUGIN" && grep -nE '(^|[^a-z_-])gh_? (issue|pr|label|project) list' bin/* lib/*.sh | grep -vE '^[^:]+:[0-9]+: *#|--head ')
+[ -z "$raw" ] || fail "a script reads a list without gh_list: $raw"
+for f in "$SKILLS"/*/SKILL.md "$PLUGIN"/briefs/*.md "$PLUGIN"/docs/*.md; do
+  # Each command, from the word after `list` to its closing backtick, on one line.
+  short=$(tr -s '\n ' '  ' <"$f" | awk '{
+    n = split($0, c, /gh (issue|pr|label|project) list/)
+    for (i = 2; i <= n; i++) {
+      sub(/`.*/, "", c[i])
+      if (c[i] ~ /--search "<|--head |--limit 1( |$)/) continue
+      if (c[i] !~ (c[i] ~ /--search/ ? "--limit 1000( |$)" : "--limit 5000( |$)")) print "gh ... list" c[i]
+    }
+  }')
+  [ -z "$short" ] || fail "${f#"$PLUGIN/"}: a list with no --limit 5000 (1000 with a --search): $short"
 done
 
 # Each helper holds one issue: a queued issue goes to a fresh helper, never to one that has an

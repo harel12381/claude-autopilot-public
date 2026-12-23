@@ -37,6 +37,7 @@ ap-list --json [the label limit]
 offer also the ones that wait for the owner or that they put off (`waits for the owner`, `later`):
 they are here now. Not the ones that are blocked, in progress, in an open pull request, on a branch
 or held by someone else; an issue that waits for a phone check belongs to `/ap:phone-check`.
+`cut` names a list of GitHub that was cut, so issues are missing: say so in one line above the menu.
 
 Make **three or four options**, and ask with one AskUserQuestion, `multiSelect: true`:
 

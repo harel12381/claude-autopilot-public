@@ -68,7 +68,8 @@ this order; skip an empty one:
    closed as duplicates in one line.
 6. **Old claims** (`old_claims`: an issue held 7 days or more, `ap-claim`): one line each, with
    who holds it and for how many days, and "`/ap:waiting` asks about them".
-7. Anything in `errors`: one line, "Could not read: ...".
+7. Anything in `errors`: one line, "Could not read: ...". Anything in `cut` (a list of GitHub that
+   was cut, so its numbers here are too small): one line, "Not complete: ...".
 
 **Each issue line:** `#<number> <title> <priority>` (no priority: leave it out). A group that has
 `more` above 0 ends with "and <more> more". Never list more than the report gives.
