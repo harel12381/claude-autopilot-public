@@ -220,8 +220,8 @@ def run_list(facts, limit, leave_out, numbers):
     for issue in sorted(issues.values(), key=order):
         n, names = issue["number"], labels(issue)
         why = hold_why(names, leave_out)
+        holds = [x for x in names if x in LEAVE_OUT + leave_out and x != "status:in-progress"]
         if n in stopped:
-            holds = [x for x in names if x in LEAVE_OUT + leave_out and x != "status:in-progress"]
             if holds:
                 if hold_why(holds, leave_out):
                     quiet.append((n, issue, hold_why(holds, leave_out)))
@@ -234,7 +234,7 @@ def run_list(facts, limit, leave_out, numbers):
             else:
                 first.append((issue, "stopped in the middle"))
         elif why is not None:
-            if n in nobody:
+            if n in nobody and not holds:
                 left.append((n, issue, nobody[n]))
             elif why:
                 quiet.append((n, issue, why))

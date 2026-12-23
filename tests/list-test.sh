@@ -7,7 +7,8 @@
 #   - a stopped issue is one with status:in-progress whose last comment starts with
 #     **Stopped in the middle.**; while another run goes on it is left out, and says why;
 #   - an issue in progress that nobody holds and no stop left in the middle is said, with the day of
-#     its last change, whatever the label limit; one that somebody holds, here or elsewhere, is not;
+#     its last change, whatever the label limit; one that somebody holds, here or elsewhere, is not,
+#     nor one that another label keeps out (a --leave-out label too);
 #   - an approved look-back issue is a [retro] issue with a **Decided** comment: it passes a kind
 #     or --label limit, and a --not limit can still leave it out;
 #   - the label limit: --label <l> (every --label is needed), --label <a>,<b> (either one),
@@ -76,6 +77,8 @@ issue() { # number, title, labels...
   issue 13 'Stopped chore' P3 type:chore status:in-progress; echo ","
   issue 15 '[autopilot] Run of today' tracking; echo ","
   issue 18 'Working' P1 type:bug status:in-progress; echo ","
+  issue 23 'Ask on the way' P1 status:in-progress status:waiting-for-owner; echo ","
+  issue 24 'In parts' tracking status:in-progress; echo ","
   issue 20 '[retro] Lessons from the run of one day' P2 type:chore area:tooling; echo ","
   issue 21 '[retro] Lessons waiting' P2 type:chore area:tooling status:waiting-for-owner; echo ","
   issue 22 '[retro] Lessons not decided' P2 type:chore area:tooling
@@ -84,6 +87,8 @@ issue() { # number, title, labels...
 cat >"$T/gh/stopped.json" <<'EOF'
 [{"number":12,"updatedAt":"2026-12-01T08:00:00Z","comments":[{"body":"Took it."},{"body":"**Stopped in the middle.** The branch has the fix."}]},
  {"number":13,"updatedAt":"2026-12-02T08:00:00Z","comments":[{"body":"\n**Stopped in the middle.** Half done."}]},
+ {"number":23,"updatedAt":"2026-12-03T08:00:00Z","comments":[]},
+ {"number":24,"updatedAt":"2026-12-03T08:00:00Z","comments":[]},
  {"number":18,"updatedAt":"2026-12-03T08:00:00Z","comments":[{"body":"**Stopped in the middle.** Once."},{"body":"Went on with it."}]}]
 EOF
 cat >"$T/gh/lookback.json" <<'EOF'
@@ -136,6 +141,8 @@ takes bugs-app --label type:bug --label area:app -- 12 20 2 1 6
 takes app-or-map --label area:app,area:map -- 12 20 2 5 8 1 6
 says app-or-map "label limit: area:app or area:map"
 nobody app-or-map "$FORGOTTEN"
+list session --leave-out type:bug
+nobody session ""
 takes not-engine --not area:engine -- 12 13 20 2 5 8 1 22 6
 takes not-tooling --not area:tooling -- 12 13 2 5 8 1 7 6
 takes together --label type:bug --label area:app,area:map --not size:L -- 12 20 2 5 1

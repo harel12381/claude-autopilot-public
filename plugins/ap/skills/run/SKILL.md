@@ -283,7 +283,8 @@ ap-list --run <run id> [the label limit] [the issue numbers]
 `ap-list` is the one place the list is built (`/ap:status` shows the same list, with the same
 limit). It prints one line per issue, in the order to take them
 (`#47 P2 <title> area:app size:S`), then a `left out: #N (why)` line for each stopped or named
-issue it leaves out, and for each one in progress that nobody holds, then the label limit (`ap-list --json` names every issue left out, with why).
+issue it leaves out, and for each one in progress that nobody holds, then the label limit
+(`ap-list --json` names every issue left out, with why).
 A `not complete:` line says that a list of GitHub was cut, so issues are missing: write that line
 on the run issue, and go on.
 It leaves out the issues that wait for the owner, are
