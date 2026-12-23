@@ -4,9 +4,7 @@
 # order the run takes them (a group of small issues says which issues go with it), then a "left
 # out:" line for each issue it leaves out that the owner would miss, then a "not complete:" line for
 # each list that may have been cut, then the label limit. With --json, the plan of the run instead
-# (for /ap:plan): the same issues with their helpers, which could run at the same time, what starts
-# before a stop, every issue left out with why, and the lists that may have been cut. Exit codes as config.sh's reader: 10 a list, 12 an error (said
-# on stdout).
+# (for /ap:plan): plan(). Exit codes as config.sh's reader: 10 a list, 12 an error (said on stdout).
 #
 #   python -I -c "<issues.py><this file>" [--label L]... [--not L]... [--leave-out L]... [--json]
 #     [--parallel N] [--stop-after N] [--stop-in X] [N...]
@@ -166,7 +164,7 @@ def main():
             numbers.append(int(a))
     facts = read_facts()
     taken, left, quiet = run_list(facts, limit, leave_out, numbers)
-    cut = cut_lists(facts)
+    cut = cut_text(facts)
     if "--json" in args:
         result = json.dumps(plan(taken, left, quiet, cut, limit, opts), ensure_ascii=False, indent=1)
     else:

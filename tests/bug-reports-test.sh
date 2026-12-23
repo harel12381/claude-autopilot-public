@@ -59,16 +59,14 @@ report() { # id, kind, text: a new report in the store, with a picture
 state() { cat "$T/store/$1/state"; }
 
 # The fake gh: answers by the call's words; its answers after --jq, as gh prints them. A list first
-# says how long it is, as lib/gh-list.sh asks; it is as long as the --limit when $T/long is there.
+# says how long it is, as lib/gh-list.sh asks (FAKE_LENGTH, 1 when it is not set).
 cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
-length=1
-[ ! -e "$T/long" ] || length=\$(sed -E 's/.*--limit ([0-9]+).*/\1/' <<<"\$*")
-[ "\$2" != list ] || echo "\$length"
+[ "\$2" != list ] || echo "\${FAKE_LENGTH:-1}"
 case "\$*" in
   "label list"*) echo "app,map" ;;
-  "issue list --repo o/n --state open --json number,title "*) echo "#5 An open issue" ;;
+  "issue list --state open --json number,title "*) echo "#5 An open issue" ;;
   "issue create"*)
     n=\$(( \$(cat "$T/gh/next" 2>/dev/null || echo 100) + 1 )); echo \$n >"$T/gh/next"
     while [ \$# -gt 0 ]; do
@@ -85,8 +83,8 @@ case "\$*" in
   "issue view 7 --json state,labels"*) printf 'OPEN\n\n' ;;
   "issue view 22 --json number,state,stateReason,labels"*) echo "22 bug" ;;
   "issue view "*) cat "$T/gh/issue-\$3.json" ;;
-  "issue list --repo o/n --label user-report --state open"*) cat "$T/gh/why.json" ;;
-  "issue list --repo o/n --state all --label user-report"*) cat "$T/gh/states.txt" ;;
+  "issue list --label user-report --state open"*) cat "$T/gh/why.json" ;;
+  "issue list --state all --label user-report"*) cat "$T/gh/states.txt" ;;
   "api graphql"*) cat "$T/gh/dup.txt" ;;
   "project item-add"*) ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
@@ -265,11 +263,12 @@ br sync sync
 [ "$(state 8)" = bug ] && grep -q "^bug|22|" "$T/store/8/mark" || fail "sync did not move report 8 to #22: $(cat "$T/store/8/mark")"
 
 # Lists that were cut: each is said, and the step goes on with what came.
-touch "$T/long"
+export FAKE_LENGTH=5000
 br longpending pending
 [ "$(rc longpending)" = 0 ] && grep -q "the open issues: the list stops at" "$T/longpending.out" ||
   fail "pending with a list that was cut: exit $(rc longpending): $(out longpending)"
-grep -qx "#5 An open issue" "$OUT/open-issues.txt" || fail "pending with a list that was cut: the open issues are not saved"
+grep -qx "#5 An open issue" "$OUT/open-issues.txt" && grep -q "^(not complete: the list stops at 5000" "$OUT/open-issues.txt" ||
+  fail "pending with a list that was cut: open-issues.txt: $(cat "$OUT/open-issues.txt")"
 br longwhy why-pending
 [ "$(rc longwhy)" = 0 ] && grep -q "the open user-report issues: the list stops at" "$T/longwhy.out" &&
   grep -q "^Waiting for the why-missed agent: 10" "$T/longwhy.out" ||

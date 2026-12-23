@@ -16,10 +16,6 @@ export AP_BACKGROUND_WATCH_S=1
 fails=0
 fail() { echo "background-test: $*"; fails=$((fails + 1)); }
 
-PY=
-for p in python3 python; do "$p" -c 'import subprocess' >/dev/null 2>&1 && { PY=$p; break; }; done
-[ -n "$PY" ] || { echo "background-test: needs Python 3 (python3 or python) for its program tree" >&2; exit 1; }
-
 # Writes "<its pid> <its child's pid>" (the operating system's ids: Windows ones on Windows) and
 # waits, as its child does.
 cat >"$T/tree.py" <<'EOF'

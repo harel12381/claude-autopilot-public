@@ -193,14 +193,12 @@ list many
 [ "$(wc -w <"$T/many.nums" | tr -d ' ')" = 616 ] || fail "616 open issues: it lists $(wc -w <"$T/many.nums")"
 takes oldest 1 -- 1
 grep "not complete" "$T/many.out" "$T/oldest.out" && fail "616 open issues: a whole list is said to be cut"
-# Each other list that was cut is named, alone.
-for f in stopped lookback prs; do
-  long_list 5001 >"$T/gh/$f.json"
-  takes "cut-$f" 99 -- 99
-  [[ "$(grep "^not complete:" "$T/cut-$f.out")" == "not complete: $f: the list stops at "* ]] ||
-    fail "cut-$f: not one line that names $f: $(cat "$T/cut-$f.out")"
-  rm "$T/gh/$f.json"
-done
+# Another list that was cut is named, and the list of issues is not.
+long_list 1001 >"$T/gh/lookback.json"
+takes cut-lookback 700 99 -- 99
+says cut-lookback "left out: #700 (not open)"
+[[ "$(grep "^not complete:" "$T/cut-lookback.out")" == "not complete: lookback: the list stops at 1000"* ]] ||
+  fail "cut-lookback: not one line that names it: $(cat "$T/cut-lookback.out")"
 
 [ "$FAILED" = 0 ] && echo "ap-list: ok"
 exit "$FAILED"

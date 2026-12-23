@@ -31,7 +31,7 @@
 # "left out: #N (why)" line for each stopped or named issue it leaves out, and each one with an
 # open pull request (`open PR #M`) or a branch (`branch <name>`), then a "not complete:" line for
 # each list of GitHub that may have been cut (lib/gh-list.sh), then the label limit.
-# Four `gh` calls: the open issues, the ones in progress with their comments, the [retro] ones
+# Four `gh` calls at once: the open issues, the ones in progress with their comments, the [retro] ones
 # with their comments, the open pull requests; and one fetch of the claims from origin. Exit 0: the list; 2: it could not run (gh's words
 # on stderr).
 set -euo pipefail
@@ -42,8 +42,8 @@ source "$LIB/require.sh"
 source "$LIB/config.sh" # ap_config, ap_python
 # shellcheck source=plugins/ap/lib/run-dir.sh
 source "$LIB/run-dir.sh" # DIR, going_on, remote_branches
-# shellcheck source=plugins/ap/lib/gh-list.sh
-source "$LIB/gh-list.sh" # gh_list
+# shellcheck source=plugins/ap/lib/facts.sh
+source "$LIB/facts.sh" # part, gh_part, gh_parts
 
 usage() {
   echo "usage: ap-list [--json] [--parallel <N>] [--stop-after <N>] [--stop-in <X>] [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--run <run id>] [<N>...]" >&2
@@ -64,27 +64,22 @@ done
 rc=0; repo=$(ap_config repo) || rc=$?
 [ $rc = 0 ] || { [ $rc = 2 ] || echo "ap-list: .claude/ap.json has no repo: run /ap:setup first" >&2; exit 2; }
 
-FACTS=$(mktemp) ERR=$(mktemp)
-trap 'rm -f "$FACTS" "$ERR"' EXIT
-gh_part() { # name, gh args...: one list as a part of the facts, and a "cut" part when it may not be
-  # all of it; gh fails: exit 2 with its words
-  local rc=0
-  printf '@@ %s\n' "$1" >>"$FACTS"
-  gh_list "$@" >>"$FACTS" 2>"$ERR" || rc=$?
-  case $rc in
-    0) ;;
-    3) printf '@@ cut\n%s\n' "$(tail -1 "$ERR")" >>"$FACTS" ;;
-    *) echo "ap-list: gh could not list $1: $(head -3 "$ERR")" >&2; exit 2 ;;
-  esac
-}
+FACTS=$(mktemp)
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "$FACTS" "$FACTS".*' EXIT
+trap 'exit 130' INT TERM HUP
 gh_part issues issue list --repo "$repo" --state open --json number,title,labels
 gh_part stopped issue list --repo "$repo" --state open --label status:in-progress --json number,comments
 gh_part lookback issue list --repo "$repo" --state open --search "[retro] in:title" --json number,comments
 gh_part prs pr list --repo "$repo" --state open --json number,headRefName
+gh_parts >"$FACTS"
+if grep -qx '@@ error' "$FACTS"; then
+  echo "ap-list: gh could not list $(sed -n '/^@@ error$/{n;p;}' "$FACTS")" >&2
+  exit 2
+fi
 # shellcheck source=plugins/ap/lib/claims.sh
 if ! { source "$LIB/claims.sh" && claims_load; }; then echo "ap-list: the claims cannot be read" >&2; exit 2; fi
-{ echo "@@ claims"; [ -z "$CLAIMS_NOW" ] || echo "$CLAIMS_NOW"; } >>"$FACTS"
-{ echo "@@ branches"; remote_branches; echo "@@ others"; } >>"$FACTS"
+{ part claims; [ -z "$CLAIMS_NOW" ] || echo "$CLAIMS_NOW"; } >>"$FACTS"
+{ part branches; remote_branches; part others; } >>"$FACTS"
 for f in "$DIR"/run-*; do
   [ -f "$f" ] || continue
   id=${f##*/run-}

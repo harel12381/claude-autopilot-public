@@ -34,9 +34,13 @@ def read_facts():
 
 
 def cut_lists(facts):
-    """The lists of GitHub that may have been cut, each in words ("issues: the list stops at 5000,
-    ...", lib/gh-list.sh)."""
-    return [line for line in "\n".join(facts.get("cut", [])).splitlines() if line.strip()]
+    """The lists of GitHub that may have been cut, {name: where it stops, in words} (lib/facts.sh)."""
+    return dict(text.split("\t", 1) for text in facts.get("cut", []))
+
+
+def cut_text(facts):
+    """Those lists, each as one line: "issues: the list stops at 5000, ..."."""
+    return ["%s: %s" % item for item in cut_lists(facts).items()]
 
 
 def one(facts, name, default=""):
@@ -186,15 +190,15 @@ def run_list(facts, limit, leave_out, numbers):
     elsewhere = taken_elsewhere(facts)
     held = held_elsewhere(facts)
     others = " ".join(one(facts, "others").split())
-    issues_cut = any(line.startswith("issues:") for line in cut_lists(facts))
     taken, left, quiet = [], [], []
 
     if numbers:  # only those, in that order: a named issue is taken even when it is in progress,
         # but never while someone else holds it
+        gone = "not in the list, which was cut" if "issues" in cut_lists(facts) else "not open"
         for n in numbers:
             issue = issues.get(n)
             if issue is None:
-                left.append((n, None, "not in the list, which was cut" if issues_cut else "not open"))
+                left.append((n, None, gone))
             elif n in held:
                 left.append((n, issue, held[n] + " (take it on purpose: ap-claim take --force %d)" % n))
             elif not keeps(issue, limit):

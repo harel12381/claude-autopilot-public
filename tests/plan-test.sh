@@ -11,7 +11,7 @@
 #   - --stop-after (a group never gets more issues than are left) and --stop-in (size:S after half);
 #   - named issues: their order, one in progress or waiting is taken with its mark, a closed one
 #     is left out;
-#   - a list that was cut is in `cut`; the lines say the group; a bad number: exit 2; it only reads (every gh call is a list).
+#   - `cut` names a list that was cut; the lines say the group; a bad number: exit 2; it only reads (every gh call is a list).
 #
 #   bash tests/plan-test.sh
 set -uo pipefail
@@ -76,12 +76,8 @@ plan() { # name, args...: ap-list in the main checkout; $T/<name>.out, $T/<name>
   (cd "$M" && ap-list "$@" >"$T/$name.out" 2>"$T/$name.err"; echo $? >"$T/$name.rc")
 }
 q() { # name, Python expression on the plan p: prints its value as JSON
-  local py
-  for py in python3 python; do
-    if "$py" -I -c 'import json, sys; p = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
-      <"$T/$1.out" 2>"$T/q.err"; then return; fi
-  done
-  echo "q failed: $2: $(cat "$T/q.err")"
+  "$PY" -I -c 'import json, sys; p = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
+    <"$T/$1.out" 2>"$T/q.err" || echo "q failed: $2: $(cat "$T/q.err")"
 }
 is() { # name, expression, the value it must have (JSON)
   local got
@@ -146,6 +142,11 @@ grep -qxF -- "#21 P1 Engine area:w size:S model:fable (one helper with #22)" "$T
 plan bad --json --parallel two
 [ "$(cat "$T/bad.rc")" = 2 ] && grep -q "usage" "$T/bad.err" ||
   fail "a bad number: exit $(cat "$T/bad.rc"): $(cat "$T/bad.err")"
+
+# A list that was cut is named.
+long_list 5001 >"$T/issues.json"
+plan cut --json
+is cut "[c.split(',')[0] for c in p['cut']]" '["issues: the list stops at 5000"]'
 
 [ "$FAILED" = 0 ] && echo "ap-list --json: ok"
 exit "$FAILED"

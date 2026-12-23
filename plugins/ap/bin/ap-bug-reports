@@ -34,7 +34,7 @@ source "$LIB/require.sh"
 # shellcheck source=plugins/ap/lib/hooks.sh
 source "$LIB/hooks.sh" # ap_config, hook_cmd, hook_run
 # shellcheck source=plugins/ap/lib/gh-list.sh
-source "$LIB/gh-list.sh" # gh_list: 3 is a list that was cut, told, and used as it came
+source "$LIB/gh-list.sh" # gh_list, GH_LIST_CUT
 
 usage() { sed -n '/^#   ap-bug-reports/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 setting() { # key [default]: prints it; the settings cannot be read: the script ends
@@ -71,6 +71,7 @@ done
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
 py() { PYTHONIOENCODING=utf-8 "$PY" -I "$(native "$LIB/bug_reports.py")" "$@"; }
 gh_() { gh "$@" --repo "$repo"; }
+list_() { gh_list "ap-bug-reports: $1" "${@:2}" --repo "$repo"; } # name, jq filter, gh args...
 reports() { hook_run "$HOOK" "$MAIN" "$@"; }
 # The .env whose values never go into an issue: the main checkout's.
 ENV=$MAIN/.env
@@ -97,8 +98,8 @@ on_board() { # url
   gh project item-add "$board_number" --owner "$board_owner" --url "$1" >/dev/null || echo "Not on the board: $1" >&2
 }
 area_labels() { # the repository's area labels, without "area:", by commas
-  gh_list "ap-bug-reports: the labels" label list --repo "$repo" --json name \
-    --jq '[.[].name | select(startswith("area:")) | ltrimstr("area:")] | join(",")' || [ $? = 3 ]
+  list_ "the labels" '[.[].name | select(startswith("area:")) | ltrimstr("area:")] | join(",")' \
+    label list --json name
 }
 
 # Each user-report issue as "<number> <the state its report gets>": closed with the label
@@ -132,9 +133,9 @@ case $1 in
     [ $# = 1 ] || usage
     ids=$(new_ids)
     mkdir -p "$OUT"
-    gh_list "ap-bug-reports: the open issues" issue list --repo "$repo" --state open --json number,title \
-      --jq '.[] | "#\(.number) \(.title)"' >"$OUT/open-issues.txt" || [ $? = 3 ] ||
-      { echo "ap-bug-reports: gh could not list the open issues" >&2; exit 1; }
+    list_ "the open issues" '.[] | "#\(.number) \(.title)"' issue list --state open --json number,title \
+      >"$OUT/open-issues.txt" || { echo "ap-bug-reports: gh could not list the open issues" >&2; exit 1; }
+    [ -z "$GH_LIST_CUT" ] || echo "(not complete: $GH_LIST_CUT)" >>"$OUT/open-issues.txt"
     for id in $ids; do
       # Only those not saved here yet: their files can be megabytes.
       [ -s "$OUT/$id/report.json" ] && continue
@@ -211,8 +212,8 @@ case $1 in
     ;;
   why-pending)
     [ $# = 1 ] || usage
-    json=$(gh_list "ap-bug-reports: the open user-report issues" issue list --repo "$repo" --label user-report \
-      --state open --json number,state,labels,body,comments) || [ $? = 3 ]
+    json=$(list_ "the open user-report issues" . issue list --label user-report --state open \
+      --json number,state,labels,body,comments)
     pending=$(py why-pending <<<"$json")
     echo "Waiting for the why-missed agent: ${pending:-none}"
     ;;
@@ -256,8 +257,8 @@ case $1 in
   sync)
     [ $# = 1 ] || usage
     declare -A issue_state=() duplicate=() seen=()
-    states=$(gh_list "ap-bug-reports: the user-report issues" issue list --repo "$repo" --state all --label user-report \
-      --json number,state,stateReason,labels --jq "$ISSUE_STATES") || [ $? = 3 ]
+    states=$(list_ "the user-report issues" "$ISSUE_STATES" issue list --state all --label user-report \
+      --json number,state,stateReason,labels)
     while read -r num state; do [ -z "$num" ] || issue_state[$num]=$state; done <<<"$states"
     filed=$(reports filed) || { echo "ap-bug-reports: the reports hook could not list the filed reports" >&2; exit 1; }
     while read -r id issue state; do

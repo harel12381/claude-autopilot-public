@@ -49,7 +49,7 @@ must never look complete:
 
 - **A script** reads every list with `gh_list` of `lib/gh-list.sh`: up to 5000, or 1000 when
   GitHub's search gives it (gh asks the search for a `--search` or a `--label`). When that may not
-  be all, it exits 3 with a line on stderr, and the script shows that line.
+  be all, it says so on stderr and in `GH_LIST_CUT`, and the script's own output says it too.
 - **A command in a skill, a brief or a doc** has `--limit 5000`. Not needed for a search for a few
   words, for `--head <branch>`, and for `--limit 1`.
 

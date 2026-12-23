@@ -112,12 +112,8 @@ status() { # name, args...: ap-status in the main checkout; $T/<name>.out, $T/<n
   (cd "$M" && ap-status "$@" >"$T/$name.out" 2>"$T/$name.err"; echo $? >"$T/$name.rc")
 }
 q() { # name, Python expression on the report r: prints its value as JSON
-  local p
-  for p in python3 python; do
-    if "$p" -I -c 'import json, sys; r = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
-      <"$T/$1.out" 2>"$T/q.err"; then return; fi
-  done
-  echo "q failed: $2: $(cat "$T/q.err")"
+  "$PY" -I -c 'import json, sys; r = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
+    <"$T/$1.out" 2>"$T/q.err" || echo "q failed: $2: $(cat "$T/q.err")"
 }
 is() { # name, expression, the value it must have (JSON)
   local got
