@@ -87,6 +87,7 @@ cmd=$1 run=$2
 shift 2
 [ -f "$DIR/run-$run" ] || die "no run $run (ap-run start)"
 RECORD=$DIR/batch-$run WT=$MAIN/.claude/worktrees/check-batch-$run
+declare main repo # each gets its value from setting
 setting main main_branch
 
 batch_check() { # branches...

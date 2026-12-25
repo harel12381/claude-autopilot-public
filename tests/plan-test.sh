@@ -11,7 +11,7 @@
 #   - --stop-after (a group never gets more issues than are left) and --stop-in (size:S after half);
 #   - named issues: their order, one in progress or waiting is taken with its mark, a closed one
 #     is left out;
-#   - the lines say the group; a bad number: exit 2; it only reads (every gh call is a list).
+#   - `cut` names a list that was cut; the lines say the group; a bad number: exit 2; it only reads (every gh call is a list).
 #
 #   bash tests/plan-test.sh
 set -uo pipefail
@@ -31,11 +31,12 @@ cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
 case "\$*" in
-  *"--label status:in-progress"*|*"[retro] in:title"*) echo '[]' ;;
-  "issue list"*) cat "$T/issues.json" ;;
-  "pr list"*) echo '[]' ;;
+  *"--label status:in-progress"*|*"[retro] in:title"*) f=none ;;
+  "issue list"*) f=issues ;;
+  "pr list"*) f=none ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
+exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/\$f.json" "\$@"
 EOF
 chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH"
@@ -75,12 +76,8 @@ plan() { # name, args...: ap-list in the main checkout; $T/<name>.out, $T/<name>
   (cd "$M" && ap-list "$@" >"$T/$name.out" 2>"$T/$name.err"; echo $? >"$T/$name.rc")
 }
 q() { # name, Python expression on the plan p: prints its value as JSON
-  local py
-  for py in python3 python; do
-    if "$py" -I -c 'import json, sys; p = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
-      <"$T/$1.out" 2>"$T/q.err"; then return; fi
-  done
-  echo "q failed: $2: $(cat "$T/q.err")"
+  "$PY" -I -c 'import json, sys; p = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
+    <"$T/$1.out" 2>"$T/q.err" || echo "q failed: $2: $(cat "$T/q.err")"
 }
 is() { # name, expression, the value it must have (JSON)
   local got
@@ -96,15 +93,16 @@ is all "$ORDER" "[5, 1, 2, 3, 4, 6, 7, 8, 17]"
 is all "$WHY" '[[9, "waits for the owner"], [15, "waits for a phone check"], [10, "blocked"], [13, "in progress"], [12, "later"], [16, "has hold"], [11, "an inbox note"]]'
 is all "p['helpers']" "[[5], [1, 2, 3], [4], [6], [7], [8], [17]]"
 is all "p['rounds']" "null"
+is all "p['cut']" "[]"
 is all "[(i.get('size'), i.get('area')) for i in p['order'][:2]]" '[[null, null], ["size:S", "area:x"]]'
-if grep -vE '^(issue|pr) list ' "$T/gh-calls" | grep -q .; then fail "it ran a gh call that is no list: $(cat "$T/gh-calls")"; fi
+if grep -qvE '^(issue|pr) list ' "$T/gh-calls"; then fail "it ran a gh call that is no list: $(cat "$T/gh-calls")"; fi
 
 plan parallel --json --leave-out hold --parallel 2
 is parallel "p['rounds']" "[[[5]], [[1, 2, 3], [6]], [[4], [7]], [[8], [17]]]"
 # Two parallel-safe issues of one area run together.
 plan safe --json --leave-out hold --parallel 3 --label type:bug
 is safe "$ORDER" "[5, 1, 2, 3, 4, 7, 8]"
-is safe "$WHY[:3]" '[[9, "waits for the owner"], [15, "waits for a phone check"], [6, "not in the label limit"]]'
+is safe "${WHY}[:3]" '[[9, "waits for the owner"], [15, "waits for a phone check"], [6, "not in the label limit"]]'
 is safe "p['rounds']" "[[[5]], [[1, 2, 3], [7], [8]], [[4]]]"
 is safe "p['label_limit']" '"type:bug"'
 
@@ -144,6 +142,11 @@ grep -qxF -- "#21 P1 Engine area:w size:S model:fable (one helper with #22)" "$T
 plan bad --json --parallel two
 [ "$(cat "$T/bad.rc")" = 2 ] && grep -q "usage" "$T/bad.err" ||
   fail "a bad number: exit $(cat "$T/bad.rc"): $(cat "$T/bad.err")"
+
+# A list that was cut is named.
+long_list 5001 >"$T/issues.json"
+plan cut --json
+is cut "[c.split(',')[0] for c in p['cut']]" '["issues: the list stops at 5000"]'
 
 [ "$FAILED" = 0 ] && echo "ap-list --json: ok"
 exit "$FAILED"

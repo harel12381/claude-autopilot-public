@@ -29,7 +29,7 @@ in the arguments: ask for it in one line, and stop; their next message is the li
   ```
   `<folder>`: where the project's `CLAUDE.md` says worktrees go; else
   `<main checkout>/.claude/worktrees/quick-<YYYYMMDD-HHMM>`. Run `hooks.check_setup` in it when it
-  is set. Do all the work there.
+  is set. Do all the work there. Never `git stash`: all worktrees share one stash list.
 - Put every point of the list in your task list, in its order. Do not ask the owner to confirm it.
 - A point that names an issue (`#47`): `ap-claim take 47`. Someone else holds it: leave the point
   out, and say so at the end.
@@ -68,7 +68,7 @@ When every point is done or left out, or the owner says to stop (finish the poin
    long). It fails: fix the cause, and run it again. Never merge without it.
 3. **The issue.** First find the open issues this list solved:
    ```bash
-   gh issue list --state open --limit 500 --json number,title,labels
+   gh issue list --state open --limit 5000 --json number,title --jq '.[] | "#\(.number) \(.title)"'
    ```
    Read each one that a fix may touch, with its comments (`gh issue view <N>`, then with
    `--comments`). Solved: every line of its "When is it done" holds now. Then open the one issue, in

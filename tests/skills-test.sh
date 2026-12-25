@@ -26,13 +26,17 @@
 #     settings table names merge_batch, queue_per_slot and hooks.preflight;
 #   - every `ap-run <command>` and `ap-batch <command>` that run and the briefs name is a command
 #     of that script (its usage line);
+#   - a list from GitHub is read whole (CONTRACT.md, "A list from GitHub"): no script runs `gh ...
+#     list` but through gh_list, and each one in a skill, a brief or a doc has the limit; none asks
+#     for the comments but through gh_json_list;
 #   - each helper holds one issue: no brief, run or CONTRACT.md tells a helper to take a second
 #     issue (`QUEUE #`, `GO ON with`, `Your queue:`, `working #`), and run gives a queued issue
 #     to a fresh helper.
 #
 #   bash tests/skills-test.sh
 set -uo pipefail
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh" # ROOT, PY
 PLUGIN=$ROOT/plugins/ap
 SKILLS=$PLUGIN/skills
 FAILED=0
@@ -80,13 +84,14 @@ for s in status:ap-status plan:ap-list; do
 done
 
 # The run's list is built in one place: run's step 2 and plan both take it from ap-list.
-sed -n '/^## 2. The list/,/^## /p' "$SKILLS/run/SKILL.md" | grep -q '^ap-list ' ||
+grep -q '^ap-list ' < <(sed -n '/^## 2. The list/,/^## /p' "$SKILLS/run/SKILL.md") ||
   fail "run's step 2 does not build the list with ap-list"
 grep -q '^ap-list --json' "$SKILLS/plan/SKILL.md" || fail "plan does not build the list with ap-list --json"
 
 # The scheduled session runs the run's steps: schedule allows every tool of run, and ap-schedule.
 schedule_tools=$(tools "$SKILLS/schedule/SKILL.md") || fail "schedule has no allowed-tools line"
-for t in $(sed 's/^allowed-tools: //' <<<"$run_tools" | tr -d ','); do
+read -r -a run_list <<<"${run_tools#allowed-tools: }"
+for t in "${run_list[@]%,}"; do
   [[ " ${schedule_tools//,/} " == *" $t "* ]] || fail "schedule runs the run, but does not allow $t"
 done
 [[ $schedule_tools == *"Bash(ap-schedule:*)"* ]] || fail "schedule does not allow ap-schedule"
@@ -124,10 +129,10 @@ contract_briefs=$(sed -n '/^## The briefs/,/^## /p' "$ROOT/CONTRACT.md")
 for b in "$PLUGIN"/briefs/*.md; do
   name=$(basename "$b")
   # Two letters or more: one-letter words (<M>) are the agent's own, not the manager's.
-  for w in $(grep -oE '<[A-Z][A-Z_]+>' "$b" | sort -u); do
+  while read -r w; do
     grep -qF -- "\`$w\`" <<<"$contract_briefs" || fail "$name uses $w, which CONTRACT.md does not name"
-  done
-  if grep -n '<BOARD>' "$b" | grep -vqE '^[0-9]+:<BOARD>$'; then
+  done < <(grep -oE '<[A-Z][A-Z_]+>' "$b" | sort -u)
+  if grep -qvx '<BOARD>' < <(grep '<BOARD>' "$b"); then
     fail "$name has <BOARD> inside a line; it must stand alone on its own line"
   fi
   grep -q '#<LIST>' "$b" && fail "$name writes #<LIST>; <LIST> has its # already"
@@ -136,7 +141,7 @@ done
 # The settings: the top-level keys of the .claude/ap.json examples in CONTRACT.md and in setup.
 example_keys() { # file, heading: the top-level keys of the first ```json block after the heading
   sed -n "/^## $2/,\$p" "$1" | sed -n '/^```json/,/^```$/p' | sed '1d;/^```$/,$d' |
-    python -c 'import json, sys; print("\n".join(sorted(json.load(sys.stdin))))' 2>&1 ||
+    "$PY" -I -c 'import json, sys; print("\n".join(sorted(json.load(sys.stdin))))' 2>&1 ||
     echo "no JSON example after '$2' in $1"
 }
 contract_keys=$(example_keys "$ROOT/CONTRACT.md" "The project's settings")
@@ -144,16 +149,39 @@ setup_keys=$(example_keys "$SKILLS/setup/SKILL.md" "The project's settings")
 [ "$contract_keys" = "$setup_keys" ] ||
   fail "the keys of the ap.json examples in CONTRACT.md and setup differ: $(diff <(echo "$contract_keys") <(echo "$setup_keys") | grep -E '^[<>]' | tr '\n' ' ')"
 for k in merge_batch queue_per_slot hooks.preflight; do
-  sed -n '/^## 0\./,/^## /p' "$SKILLS/run/SKILL.md" | grep -q "^| \`$k\` |" || fail "run's settings table does not name $k"
+  grep -q "^| \`$k\` |" < <(sed -n '/^## 0\./,/^## /p' "$SKILLS/run/SKILL.md") || fail "run's settings table does not name $k"
 done
 
 # Every command of ap-run and ap-batch that run and the briefs name is one the script has (its
 # usage line).
 for script in ap-run ap-batch; do
   usage=$(cd "$ROOT" && bash "$PLUGIN/bin/$script" 2>&1 >/dev/null </dev/null | tr -d '\n' || true)
-  for c in $(cat "$SKILLS/run/SKILL.md" "$PLUGIN"/briefs/*.md | grep -oE "\`$script [a-z-]+" | cut -d' ' -f2 | sort -u); do
+  while read -r c; do
     [[ $usage =~ (^|[ |])$c( |$) ]] || fail "run or a brief names \`$script $c\`, which is not a command of $script ($usage)"
-  done
+  done < <(cat "$SKILLS/run/SKILL.md" "$PLUGIN"/briefs/*.md | grep -oE "\`$script [a-z-]+" | cut -d' ' -f2 | sort -u)
+done
+
+# A list from GitHub: gh stops at its --limit without a word.
+# shellcheck source=plugins/ap/lib/gh-list.sh
+source "$PLUGIN/lib/gh-list.sh" # GH_LIST_MAX
+raw=$(cd "$PLUGIN" && grep -nE '(^|[^a-z_-])gh_?( (-R|--repo)[ =][^ ]+)? [a-z]+ (item-)?list' bin/* lib/*.sh | grep -vE '^[^:]+:[0-9]+: *#|--head ')
+[ -z "$raw" ] || fail "a script reads a list without gh_list: $raw"
+# A command over several lines is one line here.
+raw=$(cd "$PLUGIN" && awk '{ more = sub(/\\$/, ""); l = l $0 }
+  !more { if (l ~ /^[^#]*(gh_list|list_) .*--json [A-Za-z,]*comments/) print FILENAME ": " l; l = "" }' bin/* lib/*.sh)
+[ -z "$raw" ] || fail "a script reads comments without gh_json_list, so only the first 100: $raw"
+for f in "$SKILLS"/*/SKILL.md "$PLUGIN"/briefs/*.md "$PLUGIN"/docs/*.md; do
+  # Each command, from the word after `list` to its closing backtick, on one line.
+  short=$(tr -s '\n ' '  ' <"$f" | awk -v whole="--limit $GH_LIST_MAX( |$)" '{
+    n = split($0, c, /gh (issue|pr|label|project) list/)
+    for (i = 2; i <= n; i++) {
+      sub(/`.*/, "", c[i])
+      if (c[i] ~ /--search "<|--head |--limit 1( |$)/) continue
+      if (c[i] !~ whole) print "gh ... list" c[i]
+      if (c[i] ~ /--json [A-Za-z,]*comments/) print "gh ... list" c[i] " (only 100 comments of each)"
+    }
+  }')
+  [ -z "$short" ] || fail "${f#"$PLUGIN/"}: a list with no --limit $GH_LIST_MAX, or with comments: $short"
 done
 
 # Each helper holds one issue: a queued issue goes to a fresh helper, never to one that has an
@@ -162,8 +190,8 @@ for f in "$PLUGIN"/briefs/*.md "$SKILLS/run/SKILL.md" "$ROOT/CONTRACT.md"; do
   second=$(grep -nE 'QUEUE #|GO ON with|Your queue:|working #' "$f" | head -1)
   [ -z "$second" ] || fail "$(basename "$f") tells a helper to take a second issue: $second"
 done
-sed -n '/^\*\*A queue per slot\*\*/,/^\*\*Before each new helper/p' "$SKILLS/run/SKILL.md" | tr -s '\n ' '  ' |
-  grep -q 'always goes to a fresh helper' || fail "run's \"A queue per slot\" does not give a queued issue to a fresh helper"
+queue=$(sed -n '/^\*\*A queue per slot\*\*/,/^\*\*Before each new helper/p' "$SKILLS/run/SKILL.md" | tr -s '\n ' '  ')
+[[ $queue == *'always goes to a fresh helper'* ]] || fail "run's \"A queue per slot\" does not give a queued issue to a fresh helper"
 
 # The labels: CONTRACT.md's list (up to "The owner's name") and setup's table.
 contract_labels=$(sed -n '/^## The labels/,/^## /p' "$ROOT/CONTRACT.md" | tr '\n' ' ' |

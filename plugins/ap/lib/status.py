@@ -204,10 +204,10 @@ def build(facts, max_items, limit):
     groups["owner"].sort(key=lambda i: bool(i.get("later")))
     if not groups["phone"] and not parts_cfg.get("phone_check"):
         del groups["phone"]
-    cut = {k: {"total": len(v), "items": v[:max_items], "more": max(0, len(v) - max_items)}
-           for k, v in groups.items()}
+    shown = {k: {"total": len(v), "items": v[:max_items], "more": max(0, len(v) - max_items)}
+             for k, v in groups.items()}
     if "issues" not in facts:  # the list of open issues could not be read: no group is known
-        cut, later = None, None
+        shown, later = None, None
 
     # The claims older than OLD_CLAIM_DAYS: /ap:waiting asks the owner about each.
     titles = {i["number"]: i["title"] for i in issues}
@@ -252,10 +252,10 @@ def build(facts, max_items, limit):
                            "draft": bool(p.get("isDraft")), "review": p.get("reviewDecision") or None,
                            "mergeable": p.get("mergeable") or None, "issue": branch_issue(p["headRefName"])}
                           for p in sorted(prs, key=lambda p: p["number"])],
-        "groups": cut, "later": later, "old_claims": old_claims,
+        "groups": shown, "later": later, "old_claims": old_claims,
         "since": {"from": one(facts, "since").strip(), "opened": opened, "solved": solved,
                   "duplicates": duplicates, "not_planned": not_planned},
-        "errors": [e.strip() for e in facts.get("error", []) if e.strip()],
+        "errors": [e.strip() for e in facts.get("error", []) if e.strip()], "cut": cut_text(facts),
     }
 
 
@@ -360,6 +360,8 @@ def text(report):
         out.append("Closed as duplicates: " + " ".join("#%d" % n for n in s["duplicates"]))
     for e in report["errors"]:
         out.append("Could not read: " + e)
+    for words in report["cut"]:
+        out.append("Not complete: " + words)
     return "\n".join(out)
 
 

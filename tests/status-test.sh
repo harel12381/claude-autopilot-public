@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests ap-status in a throwaway repository, with a fake `gh` (first on PATH) that answers each
-# list from a file of the test and writes down how it was called:
+# list from a file of the test, cut where gh cuts it (fake-gh-list.py), and writes down how it was
+# called:
 #   - the groups of the open issues and their order: waiting for the owner first (the skipped ones,
 #     status:later, last), a phone check only when an issue has that label, in progress (with the
 #     slot or the pull request), blocked (with why), ready in the run's order (P0 to P3, then no
@@ -15,6 +16,8 @@
 #   - no run at all, and a project with none of the optional settings: no run part, "since" is
 #     24 hours ago, no run issue list, and no phone group;
 #   - one gh call per kind of list; a list that fails is named, and the rest still shows;
+#   - a run issue with more than 100 comments: the report has what the last ones say;
+#   - many open issues: all of them are counted; a list that is longer than gh gives is named;
 #   - it changes nothing: the checkouts and the runs' files are as before;
 #   - the claims (ap-claim): an issue someone else holds is in progress with its holder, and a
 #     claim 7 days old is in old_claims; claims that cannot be read are an error line;
@@ -46,11 +49,12 @@ case "\$*" in
   *"closed:>="*) f=closed ;;
   "pr list"*"--state merged"*) f=merged ;;
   "pr list"*) f=prs ;;
+  "issue view "*) f=view ;;
   "issue list"*) f=issues ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
 [ "\${FAKE_GH_FAIL:-}" != "\$f" ] || { echo "HTTP 502: bad gateway" >&2; exit 1; }
-cat "$T/gh/\$f.json" 2>/dev/null || echo '[]'
+exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/gh/\$f.json" "\$@"
 EOF
 chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH"
@@ -110,12 +114,8 @@ status() { # name, args...: ap-status in the main checkout; $T/<name>.out, $T/<n
   (cd "$M" && ap-status "$@" >"$T/$name.out" 2>"$T/$name.err"; echo $? >"$T/$name.rc")
 }
 q() { # name, Python expression on the report r: prints its value as JSON
-  local p
-  for p in python3 python; do
-    if "$p" -I -c 'import json, sys; r = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
-      <"$T/$1.out" 2>"$T/q.err"; then return; fi
-  done
-  echo "q failed: $2: $(cat "$T/q.err")"
+  "$PY" -I -c 'import json, sys; r = json.load(sys.stdin); print(json.dumps(eval(sys.argv[1])))' "$2" \
+    <"$T/$1.out" 2>"$T/q.err" || echo "q failed: $2: $(cat "$T/q.err")"
 }
 is() { # name, expression, the value it must have (JSON)
   local got
@@ -179,7 +179,7 @@ is limit "r['label_limit']" '"type:bug"'
 # kind; one that is not decided yet is an issue like the others.
 issues "${BASE[@]}" "$(issue 18 'Map bug' P1 type:bug area:b)" "$(issue 19 'Big' P3 type:bug area:a size:L)" \
   "$(issue 26 '[retro] Lessons' P2 type:chore area:tooling)" "$(issue 27 '[retro] Not yet' P2 type:chore area:tooling)"
-echo '[{"number":26,"comments":[{"body":"**Decided** (Dana)\n1. yes"}]},{"number":27,"comments":[]}]' \
+printf '%s\n' '[{"number":26,"comments":[{"body":"**Decided** (Dana)\n1. yes"}]},{"number":27,"comments":[]}]' \
   >"$T/gh/lookback.json"
 status kinds --json --label type:bug --label area:a,area:b --not size:L
 is kinds "$(numbers ready)" "[26, 2, 18, 1]"
@@ -240,7 +240,7 @@ is deploy "r['runs'][0]['next_deploy_after']" "3"
 is deploy "r['chat_language']" '"he"'
 
 # Plain text, and a list that fails: with no pull requests known, #17 is ready.
-FAKE_GH_FAIL=prs status text
+FAKE_GH_FAIL="prs" status text
 [ "$(cat "$T/text.rc")" = 0 ] || fail "text: exit $(cat "$T/text.rc"): $(cat "$T/text.err")"
 for words in "Run $run" "Stop: STOP IN 90, from 10:00, " "Merged 3, failed 1, waiting 1; next deploy after 3 more merges" \
   "Slot 1: fix/12-working, #12 Working" "Slot 1b: no worktree" "1 uncommitted" "Waiting for Dana (3):" "  #4 Ask later P0 (later)" \
@@ -282,10 +282,40 @@ is noclaims "[e for e in r['errors'] if e.startswith('claims:')] != []" "true"
 g -C "$M" remote set-url origin "$M.origin.git"
 g -C "$M" push -q origin :refs/ap-claims/2 :refs/ap-claims/3 || fail "could not remove the claims"
 
+# A long run: a list has only the first 100 comments of its issue, and the report needs the last ones.
+cat >"$T/gh/run_issues.json" <<EOF
+[{"number":15,"title":"[autopilot] Run of today","url":"https://x/15","body":"Run id: $run",
+  "comments":$(comments 117 '#5 merged in #20: a fix' '**Stop:** STOP AFTER 2' '#6 merged in #21: the last one')}]
+EOF
+status longrun --json
+is longrun "r['errors']" "[]"
+is longrun "r['runs'][0]['issue']['number']" "15"
+is longrun "r['runs'][0]['counts']['merged']" "[5, 6]"
+is longrun "r['runs'][0]['stop']['written']" '"STOP AFTER 2"'
+is longrun "r['runs'][0]['last_comment']" '"#6 merged in #21: the last one"'
+[ "$(grep -c "^issue view" "$T/gh-calls")" = 1 ] || fail "a long run: not one issue is read again: $(cat "$T/gh-calls")"
+
 # The end of the run: no run part any more.
 (cd "$M" && ap-run end "$run" >/dev/null 2>&1)
 status ended
 grep -qx "No run goes on." "$T/ended.out" || fail "after the end: $(cat "$T/ended.out")"
+
+# Many open issues are all counted, and nothing is said; each list longer than gh_list asks for is
+# named, and what came of it still shows.
+ALL="sum(g['total'] for g in r['groups'].values())"
+long_list 616 >"$T/gh/issues.json"
+status many --json
+is many "$ALL" "616"
+is many "r['cut']" "[]"
+long_list 5001 | tee "$T/gh/issues.json" >"$T/gh/opened.json"
+status cut --json
+is cut "$ALL" "5000"
+is cut "len(r['since']['opened'])" "1000"
+is cut "[c.split(',')[0] for c in r['cut']]" '["issues: the list stops at 5000", "opened: the list stops at 1000"]'
+is cut "r['errors']" "[]"
+status cut-text
+grep -q "^Not complete: issues: the list stops at 5000" "$T/cut-text.out" ||
+  fail "a list that was cut, and nothing says so: $(cut -c1-200 "$T/cut-text.out")"
 
 # No settings: exit 2, and it says what to run.
 rm "$M/.claude/ap.json"

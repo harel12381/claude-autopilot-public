@@ -1,5 +1,5 @@
 {
-  "description": "Asks for ap-background in front of long background commands",
+  "description": "Asks for ap-background in front of long background commands, and wakes the manager of a run when a usage limit is over",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,6 +8,29 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/ap-background-hook\""
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "matcher": "rate_limit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/bin/ap-limit-hook\"",
+            "asyncRewake": true,
+            "timeout": 90000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/bin/ap-limit-hook\""
           }
         ]
       }

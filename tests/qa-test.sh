@@ -143,7 +143,6 @@ qa left --browsers chromium --langs en --themes light --only home
   fail "a deploy lock whose ap-deploy is gone was not removed: exit $(rc left): $(out left)"
 
 # The driver's rules alone.
-PY=$(command -v python3 || command -v python)
 "$PY" - "$(native "$ROOT/plugins/ap/lib/qa")" <<'EOF' || fail "the driver's rules"
 import sys
 sys.path.insert(0, sys.argv[1])

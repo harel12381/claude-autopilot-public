@@ -120,8 +120,13 @@ own tests).
   `check_options` (`light_min_mb`, 3000; `step_limit_min`, 45: a step that runs longer is stopped).
 
 `ap-check --list` shows the parts and which passed; `ap-check web` checks one; `--force` checks
-again what passed; `ap-check --stats` sums up the log of every run. Exit 0 only when every part
-passed.
+again what passed; `ap-check --stats` sums up the log of every run. A part that fails prints the
+end of its log, and the path of all of it (`.git/ap-check-failed/`, the newest 20). Exit 0 only
+when every part passed.
+
+Of a part that passes, `ap-check` shows only the lines that say a test did not run on this computer
+(`app: the tests on a phone did NOT run: no phone here.`), also when it skips the part later. How a
+step writes such a line: `check_parts` in `CONTRACT.md`.
 
 `ap-deploy` is how a run deploys: in the main checkout, on the main branch, clean and equal to
 origin, it runs the check, then the `deploy` command only when the check passed. The deploy
@@ -214,6 +219,27 @@ project with `.claude/ap.json`, a background command that starts a long program 
 agent is told to add it. On Windows, stopping a background task ends only its shell: without
 `ap-background`, a dev server keeps running after its task is stopped. `background_wrap` in
 `.claude/ap.json` sets the project's own list (`[]` turns the hook off). The hook needs no setup.
+
+## The hook: a run goes on after a usage limit
+
+When a usage limit stops a run, a second hook waits for the limit's end and wakes the run's session
+5 minutes after it. Then the run goes on, with nobody at the computer. When the server still refuses,
+it tries again after 10, 20 and 40 minutes, and then each hour, 10 times in all. It needs no setup,
+and does nothing in a session that leads no run.
+
+A stop that you send during the limit counts: the run does it first when it wakes. After `/clear`,
+the run is not woken.
+
+It needs Claude Code 2.1.132 or newer, and was tried with 2.1.337, 2.1.354 and 2.1.355.
+
+What only you can do:
+
+- Leave the computer on and the session open. A computer that sleeps wakes the run when it is on
+  again.
+- After a limit that ends more than 24 hours later (its message names a day, as a weekly limit
+  can), start the run again yourself: the hook does not wait that long.
+- On Windows, when Claude Code crashed or was killed during a limit: the hook cannot see that, so a
+  scheduled run is refused until 12 hours after the limit. `ap-run end <run>` ends the old run.
 
 ## Turning a part off
 

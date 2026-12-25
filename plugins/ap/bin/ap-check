@@ -45,8 +45,18 @@
 # repository's common .git folder, with the checkout and the time it passed in (a skipped part
 # names them), so every worktree and ap-deploy see it. The same code is never
 # checked twice: after a squash merge, the files on the main branch have the same hash as on the
-# branch. A failing part prints the end of its log. Each part says how long it took, and how long
-# it waited for other runs. Every run adds one line per part to the log (lib/check-log.sh).
+# branch.
+#
+# A step that passes without a test it should have run (no phone, no emulator) says so in a line that
+# starts with its part's name and has the word NOT: "app: the tests on a phone did NOT run: no phone
+# here." Such a line is printed under the part's result, and the last line names the part. It is
+# remembered with the pass: a run that skips the part prints it too. `--force <part>` checks the part
+# again once the computer has what was missing.
+#
+# A failing part prints the end of its log, and keeps all of it (with its last try's) in
+# ap-check-failed/<time>-<part>/ of the common .git folder, the newest 20 of them; it prints the
+# path. Each part says how long it took, and how long it waited for other runs. Every run adds one
+# line per part to the log of runs (lib/check-log.sh).
 #
 # Heavy and light steps. Parallel helpers each run this in their own worktree. The heavy steps
 # take a lock in the common .git folder, ap-check.lock: the heavy steps of one run at a time, the
@@ -139,6 +149,7 @@ fi
 
 COMMON=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
 CACHE=$COMMON/ap-check-cache
+FAILED_LOGS=$COMMON/ap-check-failed KEEP_LOGS=20 # the full logs of the parts that failed last
 HEAVY=$COMMON/ap-check.lock
 part_lock() { echo "$COMMON/ap-check-$1.lock"; }
 mkdir -p "$CACHE" || exit 2
@@ -187,10 +198,16 @@ mapfile -t keys < <(git hash-object --no-filters -- "${texts[@]}")
 declare -A KEY=()
 for n in "${!want[@]}"; do KEY[${want[n]}]="${want[n]}-${keys[n]}"; done
 passed() { [ $FORCE = 0 ] && [ -f "$CACHE/${KEY[$1]}" ]; }
-passed_where() { # part: " (<checkout>, <time>)", where and when the same code passed, or nothing
-  local at=
-  read -r at <"$CACHE/${KEY[$1]}" 2>/dev/null || true
-  [ -z "$at" ] || echo " ($at)"
+partly=() # the parts that passed, but said that something did NOT run
+say_not_run() { # part, its lines that say so (or nothing): prints them
+  [ -z "$2" ] || { echo "$2"; partly+=("$1"); }
+}
+say_skipped() { # part, "before" or "in another run meanwhile": where and when the same code passed,
+  # and what did NOT run then, from the file that remember wrote
+  local was=() IFS=$'\n'
+  mapfile -t was 2>/dev/null <"$CACHE/${KEY[$1]}"
+  echo "$1: passed $2${was[0]:+ (${was[0]})}, skipped"
+  say_not_run "$1" "${was[*]:1}"
 }
 
 steps_text() { # part: its steps in words
@@ -239,7 +256,8 @@ watch_shell() { # until this run ends
 }
 WATCH=
 [ "$WATCHED" -gt 1 ] && [ "$EVERY" != 0 ] && { watch_shell </dev/null & WATCH=$!; }
-HELD_PARTS=() # the part locks this shell holds
+declare -A HELD_PARTS=() # the parts whose lock this shell holds
+free_lock() { unlock "$(part_lock "$1")"; unset "HELD_PARTS[$1]"; } # part
 # At the end, and when the run is stopped (TERM, INT, HUP): the steps that still run are stopped
 # with what runs under them before the locks are freed, so no other run starts beside them.
 stop_jobs() {
@@ -248,7 +266,7 @@ stop_jobs() {
   for j in $(jobs -p); do stop_tree "$j"; done
 }
 trap 'stop_jobs; unlock "$HEAVY"
-  for p in "${HELD_PARTS[@]}"; do unlock "$(part_lock "$p")"; done; rm -rf "$LOGS"' EXIT
+  for p in "${!HELD_PARTS[@]}"; do free_lock "$p"; done; rm -rf "$LOGS"' EXIT
 trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 
 # A step that hangs is stopped: it would hold its part's lock, and every other run of the part would
@@ -259,7 +277,7 @@ limited() { # part, light|heavy, command: runs it in the part's dir; stopped wit
   # it started would outlive it by up to STEP_LIMIT_S.
   local job dog rc every=$((STEP_LIMIT_S < 5 ? STEP_LIMIT_S : 5))
   # The heavy lock is judged by its age: a run that holds it says at each step that it still runs.
-  [ $HELD = 0 ] || touch "$HEAVY" 2>/dev/null
+  [ "$HELD" = 0 ] || touch "$HEAVY" 2>/dev/null
   ( cd "$ROOT/${PART_DIR[$1]}" && AP_CHECK_PART=$1 AP_CHECK_STEP=$2 exec bash -c "$3" ) & job=$!
   echo "$job" >"$LOGS/$1-$2.step" # stopped by the main shell when this job is killed (stop_step)
   if [ "$STEP_LIMIT_S" -gt 0 ]; then
@@ -273,7 +291,7 @@ limited() { # part, light|heavy, command: runs it in the part's dir; stopped wit
     [ -f "$LOGS/$1-$2.hung" ] || kill "$dog" 2>/dev/null
     wait "$dog" 2>/dev/null
   fi
-  return $rc
+  return "$rc"
 }
 said_hung() { # part, light|heavy: true, and says so, when limited stopped these steps
   [ -f "$LOGS/$1-$2.hung" ] || return 1
@@ -287,7 +305,7 @@ try_step() { # part, light|heavy, command
   local try=$LOGS/$1-$2.try rc=0
   limited "$@" >"$try" 2>&1 || rc=1
   cat "$try" >>"$LOGS/$1.log"
-  [ $rc = 0 ] && return 0
+  [ "$rc" = 0 ] && return 0
   said_hung "$1" "$2" && return 2
   return 1
 }
@@ -296,7 +314,7 @@ step() { # part, light|heavy: those steps, then the retry when its rule says so
   local cmd how
   if [ "$2" = light ]; then cmd=${PART_LIGHT[$1]}; else cmd=${PART_HEAVY[$1]}; fi
   try_step "$1" "$2" "$cmd"; how=$?
-  [ $how = 1 ] && [ -n "${PART_WHEN[$1]}" ] && grep -qE -- "${PART_WHEN[$1]}" "$LOGS/$1-$2.try" || return $((how != 0))
+  [ "$how" = 1 ] && [ -n "${PART_WHEN[$1]}" ] && grep -qE -- "${PART_WHEN[$1]}" "$LOGS/$1-$2.try" || return $((how != 0))
   echo "$1: its $2 steps' log matches the retry rule: running its retry command instead."
   echo "--- the log matches the retry rule (${PART_WHEN[$1]}); its retry command instead:" >>"$LOGS/$1.log"
   echo retry >"$LOGS/$1.again"
@@ -314,10 +332,10 @@ retry_lock() { # part
   local t=$SECONDS said=0 o
   until o=$(dirlock_owner "$HEAVY"); [ "${o%% *}" = "$$" ] || dirlock_try "$HEAVY" "$ROOT (since $(date +%H:%M)) the retry of $1" "$HEAVY_AGE"; do
     o=$(dirlock_owner "$HEAVY")
-    if [ $said = 0 ] && [ -n "$o" ]; then echo "the retry of $1: waiting for the check that runs in ${o#* }"; said=1; fi
+    if [ "$said" = 0 ] && [ -n "$o" ]; then echo "the retry of $1: waiting for the check that runs in ${o#* }"; said=1; fi
     sleep 1
   done
-  waited_since "$1" $t " for the heavy lock"
+  waited_since "$1" "$t" " for the heavy lock"
 }
 
 keep_time() { # part, took|waited, seconds, what it says: in the part's line (.took) and its log line (.secs)
@@ -333,16 +351,21 @@ timed() { # part, light|heavy: runs the steps, and keeps how long they took
   local t=$SECONDS rc
   step "$1" "$2"; rc=$?
   keep_time "$1" took $((SECONDS - t)) "$2 steps $((SECONDS - t)) s"
-  return $rc
+  return "$rc"
 }
 
 light_job() { # part: its light steps (run in the background; the main shell holds its lock)
   timed "$1" light
 }
 
-remember() { # part: it passed, in this checkout, now. A file that cannot be written is said at the end.
-  printf '%s, %(%Y-%m-%d %H:%M)T
-' "${ROOT##*/}" -1 2>/dev/null >"$CACHE/${KEY[$1]}" || : >"$LOGS/$1.forgot"
+declare -A NOT_RUN=() # part that passed in this run: its lines that say what did NOT run (see the top)
+remember() { # part: it passed, in this checkout, now, and what did NOT run (from its steps' last
+  # tries). A file that cannot be written is said at the end. Other runs read the file with no lock,
+  # so a whole new one takes its place.
+  local file=$CACHE/${KEY[$1]}
+  NOT_RUN[$1]=$(LC_ALL=C grep -hsaE "^${1//./[.]}: (.*[^A-Za-z])?NOT([^A-Za-z]|$)" "$LOGS/$1-light.try" "$LOGS/$1-heavy.try")
+  printf '%s, %(%Y-%m-%d %H:%M)T\n%s\n' "${ROOT##*/}" -1 "${NOT_RUN[$1]}" 2>/dev/null >"$file.$$" &&
+    mv -f "$file.$$" "$file" 2>/dev/null || : >"$LOGS/$1.forgot"
 }
 
 heavy_job() { # part: its heavy steps, in the background, under the heavy lock (taken here, in the
@@ -366,7 +389,7 @@ ended() { [ -f "$LOGS/$1-$2.ended" ]; } # part, light|heavy
 
 parts=()
 for p in "${want[@]}"; do
-  if passed "$p"; then echo "$p: passed before$(passed_where "$p"), skipped"; continue; fi
+  if passed "$p"; then say_skipped "$p" before; continue; fi
   parts+=("$p")
 done
 has() { [[ " ${parts[*]} " == *" $1 "* ]]; }
@@ -386,9 +409,9 @@ mapfile -t sorted < <(printf '%s\n' "${parts[@]}" | LC_ALL=C sort)
 for p in "${sorted[@]}"; do
   [ -n "$p" ] || continue
   t=$SECONDS
-  lock "$(part_lock "$p")" "$p"; HELD_PARTS+=("$p")
+  lock "$(part_lock "$p")" "$p"; HELD_PARTS[$p]=1
   # Another worktree's run may have checked the same code while this one waited.
-  if passed "$p"; then : >"$LOGS/$p.skipped"; unlock "$(part_lock "$p")"; else waited_since "$p" $t; fi
+  if passed "$p"; then : >"$LOGS/$p.skipped"; free_lock "$p"; else waited_since "$p" $t; fi
 done
 if [ ${#parts[@]} -gt 0 ] && [ "$(free_mb)" -lt "$LIGHT_MIN_MB" ]; then
   # Said only when it changes something: light steps that could have run beside this run's heavy
@@ -408,8 +431,8 @@ part_passed() { # part: its light and heavy steps (those it has) passed
 }
 free_part() { # part: remembered when it passed, before its lock is freed, so a run that waits
   # for the lock then skips it
-  skipped "$1" || ! part_passed "$1" || remember "$1"
-  unlock "$(part_lock "$1")"
+  ! part_passed "$1" || remember "$1"
+  free_lock "$1"
 }
 # Heavy steps start at once, but those of a part whose light steps come first: after they passed.
 for p in "${heavy_parts[@]}"; do
@@ -454,8 +477,21 @@ while [ ${#pid[@]} -gt 0 ] || [ ${#hpid[@]} -gt 0 ]; do
   [ ${#pid[@]} = 0 ] && [ ${#hpid[@]} = 0 ] || sleep 0.5
 done
 unlock "$HEAVY"
-for p in "${HELD_PARTS[@]}"; do free_part "$p"; done
-HELD_PARTS=()
+for p in "${!HELD_PARTS[@]}"; do free_part "$p"; done
+
+keep_log() { # part that failed: copies its log and its steps' last tries to $FAILED_LOGS, and prints where
+  local f dir files=() old=("$FAILED_LOGS"/*/)
+  for f in "$LOGS/$1.log" "$LOGS/$1-light.try" "$LOGS/$1-heavy.try"; do [ ! -f "$f" ] || files+=("$f"); done
+  [ ${#files[@]} -gt 0 ] || return 0 # stopped before its first step
+  # The names start with the time, so the oldest come first. They go before the new one is made,
+  # so it is never one of them.
+  [ ${#old[@]} -lt $KEEP_LOGS ] || rm -rf "${old[@]:0:${#old[@]}-KEEP_LOGS+1}"
+  printf -v dir '%s/%(%Y%m%d-%H%M%S)T-%s' "$FAILED_LOGS" -1 "$1"
+  [ ! -e "$dir" ] || dir+=-$$ # another run's, in the same second
+  if mkdir -p "$dir" 2>/dev/null && cp "${files[@]}" "$dir" 2>/dev/null; then echo "$1: the full log: $dir"
+  else echo "$1: could not keep its full log ($dir)"
+  fi
+}
 
 # Each part's result, and its line in the log: every part asked for, those that passed before too.
 failed=() lines=
@@ -469,12 +505,13 @@ for p in "${want[@]}"; do
   if has "$p"; then
     took=$(paste -sd, "$LOGS/$p.took" 2>/dev/null | sed 's/,/, /g')
     case $result in
-      skipped) echo "$p: passed in another run meanwhile$(passed_where "$p"), skipped" ;;
+      skipped) say_skipped "$p" "in another run meanwhile" ;;
       passed) [ ! -f "$LOGS/$p.forgot" ] || echo "$p: could not remember that it passed ($CACHE)"
-        echo "$p: passed ($took)" ;;
+        echo "$p: passed ($took)"; say_not_run "$p" "${NOT_RUN[$p]}" ;;
       *) failed+=("$p")
         echo "$p: FAILED ($took). The end of its log:"
-        tail -40 "$LOGS/$p.log" 2>/dev/null | sed 's/^/  /' ;;
+        tail -40 "$LOGS/$p.log" 2>/dev/null | sed 's/^/  /'
+        keep_log "$p" ;;
     esac
   fi
   check_log_times "$LOGS/$p.secs"
@@ -484,7 +521,9 @@ done
 printf %s "$lines" >>"$COMMON/$CHECK_LOG" || echo "This run could not be added to the log ($COMMON/$CHECK_LOG)."
 
 if [ ${#failed[@]} -gt 0 ]; then echo "Failed: ${failed[*]}"; exit 1; fi
-echo "All checks passed."
+if [ ${#partly[@]} -gt 0 ]; then echo "All checks passed, but something did NOT run in ${partly[*]} (above)."
+else echo "All checks passed."
+fi
 
 exit
 }

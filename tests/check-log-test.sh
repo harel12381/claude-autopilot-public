@@ -135,9 +135,9 @@ done
 grep -qF "a merge-turn check for each (0 s on average, since then) takes 0 s" "$T/stats3" ||
   fail "a merge-turn check of 0 s is not compared with: $(cat "$T/stats3")"
 mv "$LOG2" "$LOG"
-(cd "$R" && ap-check --stats 2999-01-01) | grep -q '^a ' && fail "--stats with a date counted older runs"
+grep -q '^a ' < <(cd "$R" && ap-check --stats 2999-01-01) && fail "--stats with a date counted older runs"
 bad=$(cd "$R" && ap-check --stats 20261101 2>&1) && fail "--stats took a date it cannot compare: $bad"
-rm "$LOG"; (cd "$R" && ap-check --stats) | grep -q "No checks in the log yet" || fail "--stats without a log did not say so"
+rm "$LOG"; grep -q "No checks in the log yet" < <(cd "$R" && ap-check --stats) || fail "--stats without a log did not say so"
 
 # The wait for another run's heavy lock is kept, also when little memory is free.
 begin; mkdir "$LOCK"; echo "$$ the test (since 00:00)" >"$LOCK/owner" # held by this test

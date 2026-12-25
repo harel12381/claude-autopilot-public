@@ -1,0 +1,15 @@
+# A script's own lib files are read with it.
+external-sources=true
+
+# The rules that are off for every script here, and why. Any other finding is fixed, or turned off at
+# its own place with the reason.
+
+# `test1 && test2 || fail "..."`: fail is meant to run when either test fails.
+disable=SC2015
+# $ and ` in single quotes: a text for jq, GraphQL, PowerShell or eval, which fills it in itself.
+disable=SC2016
+# `at= days=`: empty variables on purpose.
+disable=SC1007
+# A function that "is never invoked": a trap, wait_until or ap-check's in_job calls it by its name.
+# SC2317 is the same rule in shellcheck before 0.11.
+disable=SC2329,SC2317

@@ -86,7 +86,10 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
 - **The check** is `<CHECK>`, the project's only gate before a merge. Run it in the background
   (`run_in_background: true`) when it takes long, alone in its own command. Never merge when it
   fails: fix the cause, commit, push, and run it again. When it is `ap-check`, a failing part
-  prints the end of its log, and `ap-check <part>` checks that part alone while you fix it.
+  prints the end of its log and the path of its full log, and `ap-check <part>` checks that part
+  alone while you fix it. Of a part that passes it shows only the lines `<part>: ... NOT ...`: a test
+  you write that cannot run on every computer prints one (`<part>: the tests on a phone did NOT run:
+  <why>`), or nobody sees that it was left out.
 - **How to wait for a background command:** with the `Monitor` tool (an until-loop on the
   command's output file), never by ending your message. The end of your message is your last
   report: the manager reads it as your result. Your last message comes only with one of the
@@ -109,8 +112,8 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
     is not this pull request's fault (for example the same result on `<MAIN>`);
   - every open question you found on the way: a choice for <OWNER> gets its own `type:decision`
     issue;
-  - every check you did not run: say why. When it can run another way (in a container, on
-    another machine the project names), run it that way.
+  - every check you did not run, or that `<CHECK>` says did NOT run: say why. When it can run
+    another way (in a container, on another machine the project names), run it that way.
 
   An issue with a part left out and no issue for that part gets no `Closes #<n>` line.
 - **A fresh review, then the merge.** When the pull request is ready and `<CHECK>` passed, stop
@@ -120,8 +123,10 @@ in the folder `<SCRATCHPAD>/helper-<first>/`.
   - `MERGE TURN`: `ap-git-sync fetch && git merge origin/<MAIN>`, solve the conflicts (keep what
     both sides meant), and run `<CHECK>` again, even when the merge brought nothing. When the
     merge made a commit ("Already up to date." means it did not): `ap-git-sync push` (in the
-    foreground: it must pass). Then `ap-git-sync pushed`, the squash merge with
-    `ap-git-sync merge <PR>`, the closing comment, and close the issue.
+    foreground: it must pass). When you changed code by hand to solve a conflict, or to make the
+    check pass after the merge: push, do not merge, and report `ready #<PR>, merge changed by hand:
+    <the files>`. Else `ap-git-sync pushed`, the squash merge with `ap-git-sync merge <PR>`, the
+    closing comment, and close the issue.
   - `REVIEW CHANGES`: read the reviewer's last comment on the PR. Fix each point, or answer on
     the PR why it is wrong. A fix is new code, and an unreviewed fix brings the next round's
     bugs: every new flag, branch, loop or wait in a fix gets its own test case, and before you
@@ -191,6 +196,8 @@ differ.
 
   Then start every shell command with `cd <the full path of your worktree> &&`, and give Read,
   Edit and Write full paths inside it.
+- **Never `git stash`.** Worktrees share one stash list, and `stash pop` takes the newest entry,
+  which may be another helper's. To run the old code, copy the file aside and back, or commit first.
 - **Checks.** The project's check may run its heavy steps one at a time on this computer, so it
   may wait for another helper's check. Run it in the background and wait for it with `Monitor`.
   Never run the project's full test suites outside `<CHECK>`.

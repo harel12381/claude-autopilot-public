@@ -19,6 +19,8 @@
 #     once, and the hook's exit code (3: the disk is low) comes back, also from end;
 #   - preflight: its hook runs in the main checkout, and its lines and exit code come back;
 #   - with no hooks set, every step still works and says there is nothing to do;
+#   - the session that leads a run is written down by start, alive and hold, only inside Claude
+#     Code; end deletes the run's other files, and start all those of a run not seen for a day;
 #   - the stop-in commands work through ap-run (tests/run-stop-test.sh tests them), and end
 #     clears the stop-in time.
 set -uo pipefail
@@ -30,6 +32,7 @@ stop_holder() { # pid: of Git Bash, or of Windows
   kill "$1" 2>/dev/null || taskkill //F //PID "$1" >/dev/null 2>&1 || true
 }
 trap 'for p in "${HOLDERS[@]}"; do stop_holder "$p"; done; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
+unset CLAUDE_CODE_SESSION_ID # of the session this test runs in
 FAILED=0
 fail() { echo "run-test: $*" >&2; FAILED=1; }
 M=$T/main
@@ -83,7 +86,7 @@ run hold "$A" 1b 49
 
 # The old run ends while the new one works in ap-2.
 g -C "$M" worktree add -q --detach "$M/.claude/worktrees/check-left" || exit 1
-: >"$T/calls" >"$T/trees"
+: >"$T/calls"; : >"$T/trees"
 run end "$A" || fail "end failed: $(cat "$T/err")"
 [ -d "$M/.claude/worktrees/check-left" ] || fail "the end of a run removed a check worktree while another run goes on"
 [ -d "$M/.claude/worktrees/ap-1" ] && fail "the end of a run did not remove its own worktree ap-1"
@@ -95,24 +98,42 @@ called "preview-slot ap-1 stop" && called "preview-slot ap-1 release" || fail "t
 grep -q "ap-2" "$T/calls" && fail "the end of a run touched the preview of ap-2, which a newer run holds"
 called "preview-slot main clear" && fail "the end of a run stopped every slot preview while another run goes on"
 called "agent-cleanup main --older-than 90" || fail "with another run going on, the cleanup was not --older-than 90: $(cat "$T/calls")"
-head -1 "$T/trees" | grep -qw "ap-1" || fail "the end removed ap-1 before it stopped the test runs: $(cat "$T/trees")"
-tail -1 "$T/out" | grep -qxF "other runs: $B" || fail "the end does not name the run that goes on: $(cat "$T/out")"
+grep -qw "ap-1" < <(head -1 "$T/trees") || fail "the end removed ap-1 before it stopped the test runs: $(cat "$T/trees")"
+[ "$(tail -1 "$T/out")" = "other runs: $B" ] || fail "the end does not name the run that goes on: $(cat "$T/out")"
 
 # The last run ends: a worktree with work not committed stays; then everything is cleaned up.
 run hold "$B" 3
 echo work >"$M/.claude/worktrees/ap-3/new.txt" && g -C "$M/.claude/worktrees/ap-3" add new.txt
-: >"$T/calls" >"$T/trees"
+: >"$T/calls"; : >"$T/trees"
 run end "$B" || fail "the end of the last run failed: $(cat "$T/err")"
 [ -d "$M/.claude/worktrees/check-left" ] && fail "the end of the last run kept the check worktree check-left"
-git -C "$M" worktree list | grep -q "/check-left " && fail "git still lists check-left after the end of the last run"
+grep -q "/check-left " < <(git -C "$M" worktree list) && fail "git still lists check-left after the end of the last run"
 grep -q "removed the check worktree check-left" "$T/out" || fail "the end does not say it removed check-left: $(cat "$T/out")"
 [ -d "$M/.claude/worktrees/ap-2" ] && fail "the last run's end did not remove ap-2"
 [ -f "$M/.claude/worktrees/ap-3/new.txt" ] || fail "a worktree with work not committed was removed"
 grep -q "kept the worktree ap-3: .*not committed" "$T/err" || fail "a kept worktree is not named with its reason: $(cat "$T/err")"
 called "preview-slot main clear" && called "agent-cleanup main" || fail "with no other run, the end did not clean up everything: $(cat "$T/calls")"
-head -1 "$T/trees" | grep -qw "ap-2" || fail "the last run's end removed ap-2 before it stopped the test runs: $(cat "$T/trees")"
+grep -qw "ap-2" < <(head -1 "$T/trees") || fail "the last run's end removed ap-2 before it stopped the test runs: $(cat "$T/trees")"
 grep -q "ap-[23]" "$T/calls" && fail "with no other run, the end stopped slot previews one by one as well as with clear"
-tail -1 "$T/out" | grep -qxF "other runs: none" || fail "the end does not say no other run goes on: $(cat "$T/out")"
+[ "$(tail -1 "$T/out")" = "other runs: none" ] || fail "the end does not say no other run goes on: $(cat "$T/out")"
+
+# The Claude session that leads a run, and the run's own files.
+files() { (cd "$common/ap-autopilot" && shopt -s nullglob && echo *-"$1"*); } # run id
+leader() { cat "$common/ap-autopilot/session-$1" 2>/dev/null; }
+CLAUDE_CODE_SESSION_ID=s1 run start && S=$(<"$T/out")
+[ "$(leader "$S")" = s1 ] || fail "start did not write down its session: '$(leader "$S")'"
+run alive "$S"; [ "$(leader "$S")" = s1 ] || fail "alive outside Claude Code changed the session: '$(leader "$S")'"
+CLAUDE_CODE_SESSION_ID=s2 run alive "$S"; [ "$(leader "$S")" = s2 ] || fail "alive did not write down the new session: '$(leader "$S")'"
+CLAUDE_CODE_SESSION_ID=s4 run cleanup "$S"; [ "$(leader "$S")" = s2 ] || fail "cleanup changed the session: '$(leader "$S")'"
+CLAUDE_CODE_SESSION_ID=s3 run hold "$S" 4; [ "$(leader "$S")" = s3 ] || fail "hold did not write down the new session: '$(leader "$S")'"
+wakes=$common/ap-autopilot/wakes-$S # how often a usage limit's end woke the manager with no sign of it
+echo 3 >"$wakes"; run others "$S"; [ -f "$wakes" ] || fail "a command that is not alive or hold deleted wakes-<run>"
+run alive "$S"; [ ! -f "$wakes" ] || fail "alive did not delete wakes-<run>"
+echo 3 >"$wakes"; run hold "$S" 4; [ ! -f "$wakes" ] || fail "hold did not delete wakes-<run>"
+for f in stop limit wakes; do echo 1 >"$common/ap-autopilot/$f-$S"; done
+backdate "$common/ap-autopilot/session-$S" 120
+run end "$S"; [ "$(files "$S")" = "session-$S" ] || fail "the end did not leave just its session: $(files "$S")"
+[ -z "$(find "$common/ap-autopilot/session-$S" -mmin +60)" ] || fail "the time of session-<run> does not say when the run ended"
 
 # A run whose manager session was closed 13 hours ago does not go on; alive makes it go on.
 run start && C=$(<"$T/out") && run start && D=$(<"$T/out")
@@ -138,9 +159,12 @@ run start && E=$(<"$T/out") && run end "$C" && run end "$E"
 called "agent-cleanup main --min-free-gb 5" || fail "cleanup with no other run: $(cat "$T/calls")"
 : >"$T/calls" && run cleanup "$D" --older-than 30
 called "agent-cleanup main --older-than 30" || fail "a caller's --older-than with no other run: $(cat "$T/calls")"
-# start deletes the files of runs not seen for 24 hours.
-backdate "$common/ap-autopilot/run-$C" $((25 * 60))
+# start deletes every file of a run not seen for 24 hours, also the session that an end left.
+for f in run session stop limit; do echo 1 >"$common/ap-autopilot/$f-$C"; done
+echo 1 >"$wakes" # a limit after the run's end
+for f in "run-$C" "session-$C" "session-$S" "wakes-$S"; do backdate "$common/ap-autopilot/$f" $((25 * 60)); done
 run start; run list; grep -q "run $C " "$T/out" && fail "start kept a run not seen for 25 hours"
+[ -z "$(files "$C")$(files "$S")" ] || fail "start left files of runs not seen for a day: $(files "$C") $(files "$S")"
 
 # A file in a worktree is still in use when the run ends. Windows cannot delete it, and git
 # fails half way: the worktree is gone from its list, the folder is not. On Windows: in ap-4 a

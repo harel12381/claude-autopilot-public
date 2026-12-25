@@ -68,7 +68,7 @@ add_entry() { # name, HH:MM, days
   if [ "$SYSTEM" = schtasks ]; then
     tr="\"$(win "$(command -v bash)")\" -l \"$(win "$SCHED/$1.sh")\""
     if [ -n "$3" ]; then
-      schtasks_run /Create /F /TN "$(entry "$1")" /SC WEEKLY /D "$(tr a-z A-Z <<<"$3")" /ST "$2" /TR "$tr"
+      schtasks_run /Create /F /TN "$(entry "$1")" /SC WEEKLY /D "${3^^}" /ST "$2" /TR "$tr"
     else
       schtasks_run /Create /F /TN "$(entry "$1")" /SC DAILY /ST "$2" /TR "$tr"
     fi
@@ -91,7 +91,7 @@ remove_entry() { # name
 }
 has_entry() { # name
   if [ "$SYSTEM" = schtasks ]; then schtasks_run /Query /TN "$(entry "$1")" >/dev/null 2>&1
-  else crontab -l 2>/dev/null | grep -qF "# $(entry "$1")"
+  else grep -qF "# $(entry "$1")" < <(crontab -l 2>/dev/null)
   fi
 }
 
@@ -137,7 +137,7 @@ case ${1:-} in
       [ -f "$f" ] || continue
       found=1 name=${f##*/} name=${name%.conf}
       { read -r when; read -r args || true; } <"$f"
-      there=missing; has_entry "$name" && there=set
+      there=missing; has_entry "$name" && there="set"
       last=$(grep -E ' ap-schedule: started$' "$SCHED/$name.log" 2>/dev/null | tail -1 | sed 's/ ap-schedule: started$//' || true)
       printf '%s\t%s\t/ap:run %s\tentry %s\tlast start %s\n' "$name" "$when" "$args" "$there" "${last:-never}"
     done

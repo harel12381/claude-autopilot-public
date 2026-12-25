@@ -60,7 +60,9 @@ The plugin is the same in every project. What is only one project's lives in the
 - **A board needs the `project` scope.** When `.claude/ap.json` has a `board`, `gh project` needs
   it: `gh auth refresh -s project`. Without it, each board step fails; the run writes one line on
   its issue and goes on.
-- **Leave the computer on.** The run lives in that session. A scheduled run (`/ap:schedule`) starts
+- **Leave the computer on, and the session open.** The run lives in that session. After a usage
+  limit it goes on there by itself (`ap-limit-hook`, below), but not after one that ends more than
+  24 hours later, as a weekly limit can. A scheduled run (`/ap:schedule`) starts
   its own session in bypass permissions, so that mode must have been accepted once.
 - **Messages on the phone:** the run sends them with `ap-notify`, through the command in
   `hooks.notify`. Without one, the message is only printed.
@@ -82,12 +84,12 @@ the helpers out of each other's way:
 | The `.git` folder (fetch and push) | Every worktree shares one `.git` folder, so the remote refs too. Two `git fetch` at once fail ("incorrect old value provided": git checks each ref still has the value it read, and the other fetch changed it). So helpers and the manager fetch, pull and push only with `ap-git-sync`: one at a time, with a lock in the shared folder. Its `push` sends the branch to `origin/<branch>` and fails unless GitHub has it; the merge is `ap-git-sync merge <PR>`: it waits while GitHub says UNKNOWN (it has not yet worked out whether the pull request can merge, and a merge then can be refused with no conflict at all), then `gh pr merge --squash --match-head-commit "$(git rev-parse HEAD)"`, so GitHub never merges an older commit. It also refuses a branch that is behind main on GitHub, and `ap-check` (every part, on a branch) refuses one behind `origin/<main>` (exit 3): a branch checked without main's newest commits says nothing of main once both are merged. After each merge, the manager of `/ap:run` checks main itself, for two merges that raced. A push in the background, or piped into `tail`, can fail unseen: so a push always runs in the foreground, alone. |
 | The same files | The manager starts two issues together only when their `area:*` labels differ, or both have `parallel-safe`, or the planner's `files` lines for the two share no folder or file (and neither is `?`). No `area:*` label: alone. A `P0` first. |
 | The scripts and rules every helper uses | One `area:tooling` issue at a time may run beside other helpers, only if it harms nothing else. It keeps every script it changes working for helpers that still use the old copy. It never stops, restarts or changes other helpers' servers, containers, checks or worktrees. A PR that changes the check, the cleanup or the run's rules says under "For the manager" what the manager must do after the merge. |
-| The main branch | Merges one at a time: the helper reports `ready #<PR>`, the manager gives one helper at a time the merge turn. In its turn it merges the latest main branch in, solves conflicts, runs the check again, then merges. With `merge_batch` above 1, the manager merges a few approved pull requests together instead (`ap-batch`, below). |
+| The main branch | Merges one at a time: the helper reports `ready #<PR>`, the manager gives one helper at a time the merge turn. In its turn it merges the latest main branch in, solves conflicts, runs the check again, then merges. Code it changed by hand in that merge goes to the same reviewer first: the approval was for the code before it. With `merge_batch` above 1, the manager merges a few approved pull requests together instead (`ap-batch`, below). |
 | A helper's waits | With `queue_per_slot` above 1, when a helper reports that it waits for a check, a review or its merge turn, the manager starts a fresh helper on a second issue in a second worktree of the slot (`ap-<s>b`), on its own branch, with its own brief. Each helper holds one issue, so its context does not fill with two. Only from another `area:*`, with `files` lines that do not overlap; a fix to the first goes to its own helper, which is still there, first. Each worktree is held and removed by `ap-run`, like `ap-<s>`, and the disk check before a new worktree counts it. |
 | Memory, CPU and the check | `ap-check` lets only one run of heavy steps go at a time across worktrees (a lock in the shared `.git` folder), runs light steps beside them only when enough memory is free, and one run of each part at a time. A part whose inputs passed before, in any worktree, is skipped. A helper's check then waits for another's; the manager writes long waits on the run issue. |
 | Other ports, containers | A helper's own servers use the usual port + 100 times its slot number (10 more in `ap-<s>b`, 20 in `ap-<s>c`); its containers end in `-ap<slot>` (`-ap<s>b` in `ap-<s>b`), unless the project's part says otherwise. |
 | Temporary files | The session's scratchpad folder is shared by every helper: each one writes in its own `ap<slot>-<issue>/` folder in it, so one helper's `pr.md` never overwrites another's. |
-| Disk | Each slot worktree has its own build caches. The manager starts a helper with a new worktree only with 11 GB free, and any helper only with 5 GB free (`ap-run cleanup ... --min-free-gb`, through the project's cleanup). |
+| Disk | Each slot worktree has its own build caches. The manager starts a helper with a new worktree only with 11 GB free, and any helper only with 5 GB free (`ap-run cleanup ... --min-free-gb`, through the project's cleanup). Builds make the free disk fall by a few GB all the time, so a fall alone holds no helper back while 30 GB are free. |
 | The server | Only the manager deploys, every 5 merges and at the end. |
 
 ## Why it is built this way
@@ -135,9 +137,17 @@ the helpers out of each other's way:
   on the run issue: that one is `tracking`, and `/ap:waiting` does not list it.
 - **The helper decides whether it can do the issue alone**, not the manager. The manager would
   have to read every issue body to know, and its context is the thing to protect.
-- **Helpers push after every commit.** A usage limit can cut a run off in the middle of an issue.
-  With the branch on `origin`, a fresh helper goes on from it. The push is `ap-git-sync push`, in
+- **Helpers push after every commit.** A usage limit or a crash can cut a run off in the middle
+  of an issue. After a limit the same helper goes on. When it cannot, a fresh one goes on from the
+  branch on `origin`. The push is `ap-git-sync push`, in
   the foreground: a push that fails stops the helper, instead of hiding in a background log.
+- **A hook wakes the run after a usage limit** (`ap-limit-hook`), not a timer of the manager. At
+  its limit the manager cannot answer, so a background command that ends then is refused, and its
+  notice does not come again. The hook needs no answer: Claude Code runs it when the limit stops
+  an agent, and it wakes the session once the limit is over. It costs nothing while all goes on.
+  The woken manager looks for a stop from the owner before it goes on: a message that the owner
+  sends during the limit gets no answer. Each wake in a row waits longer, and there are at most 10,
+  so a server that refuses for hours does not fill the chat.
 - **Helpers wait with `Monitor`, never by ending their message.** The end of a helper's message
   is its report. A helper that ends its message to wait for a background check gives the manager
   half a report, and must be sent back.

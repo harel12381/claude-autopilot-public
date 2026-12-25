@@ -12,9 +12,9 @@ repository is at `<CHECKOUT>`: run your commands there.
 - The `CLAUDE.md` of the repository, when there is one, then `<DOCS>/issue_writing.md` (how
   every title, body and comment is written).
 - Each issue of the list, with its comments: `gh issue view <n>`, `gh issue view <n> --comments`.
-- The titles of every open issue, for duplicates:
-  `gh issue list --state open --limit 300 --json number,title,labels`. Read the body of an
-  issue outside the list only when its title looks like the same job.
+- The titles of every open issue, for duplicates, one line each (many: they go to a file, search it):
+  `gh issue list --state open --limit 5000 --json number,title,labels --jq '.[] | "#\(.number) \(.title) [\([.labels[].name] | join(", "))]"'`.
+  Read the body of an issue outside the list only when its title looks like the same job.
 
 **Change only issues of the list.** You close, edit, split, label or comment on an issue only
 when it is in <LIST> (and the run issue, for the summary). Every other open issue you only read.
@@ -22,9 +22,9 @@ when it is in <LIST> (and the run issue, for the summary). Every other open issu
 **Leave alone** (skip, and change nothing on it, even when it is in the list): an issue with
 `status:in-progress`, `status:waiting-for-owner`, `status:needs-decision`, `status:blocked`,
 `status:later`, `type:decision`, `tracking` or `inbox`; one with an open pull request
-(`gh pr list --state open --json number,headRefName,body`: its branch is `<type>/<n>-...`, or its
-text says `Closes #<n>` or `Refs #<n>`); and any `[autopilot]` run issue. These are <OWNER>'s
-questions, notes, or another agent's work.
+(`gh pr list --state open --limit 5000 --json number,headRefName,body --jq '.[] | "#\(.number) \(.headRefName) \([.body | scan("(?i)(?:closes|refs) #[0-9]+(?:(?:,| and|, and) *#[0-9]+)*")] | join(" "))"'`:
+its branch is `<type>/<n>-...`, or its text says `Closes #<n>` or `Refs #<n>`, maybe with more numbers after it); and any
+`[autopilot]` run issue. These are <OWNER>'s questions, notes, or another agent's work.
 
 **Do these six, in this order**
 1. **Missing labels.** An issue with no `type:*` label, or no `size:*` label: add the missing one

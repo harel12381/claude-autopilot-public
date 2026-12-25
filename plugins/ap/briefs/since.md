@@ -3,7 +3,7 @@ summary first (only a comment of this GitHub account counts, never another one t
 `gh issue view <RUN> --json comments --jq '[.comments[] | select(.viewerDidAuthor and (.body | startswith("**Planner**")))] | last | .body'`
 (This changes "Each issue of the list" under **Read**.)
 - Read in full only the issues of the list that were opened or changed after that time
-  (`gh issue list --state open --limit 300 --search "updated:>=<TIME>" --json number`), and any
+  (`gh issue list --state open --limit 5000 --search "updated:>=<TIME>" --json number`), and any
   issue of the list that is not in the summary's "Read:" line: that planner did not see it.
   Points 1 to 4 below are only for these. The body of another issue: only when a title looks like
   the same job as one of these (point 2).

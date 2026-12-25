@@ -21,14 +21,19 @@ plugins/ap/                       the plugin; ${CLAUDE_PLUGIN_ROOT} is this fold
                                   ap_python of lib/config.sh, after lib/issues.py)
   lib/brief.py                    the brief of one agent of a run, for ap-brief
   lib/background-hook.py          the decision of ap-background-hook
+  lib/usage-limit.sh              when a usage limit ends, read from its message, for ap-limit-hook
   lib/qa/                         the driver of ap-qa (Python, Playwright): qa.py runs the project's cases
   lib/bug_reports.py              what ap-bug-reports checks and builds: verdicts, issues, why-missed comments
-  hooks/hooks.json                the plugin's hooks: ap-background-hook before each Bash command
+  hooks/hooks.json                the plugin's hooks: ap-background-hook before each Bash command,
+                                  ap-limit-hook when a usage limit stops an agent and when a session ends
   docs/                           how issues are written, how a run works; qa.md: the /ap:qa cases'
                                   interface, and qa-example/ (an example case and project.py)
 tests/                            the scripts' tests (bash tests/run.sh runs them all); fake-playwright/: a
-                                  Playwright with no browser, for qa-test.sh
-check.sh                          the repository's own check: every test, shellcheck when it is there
+                                  Playwright with no browser, for qa-test.sh; fake-gh-list.py: a
+                                  `gh ... list` that cuts a list where gh does
+check.sh                          the repository's own check: every test, and shellcheck. Without shellcheck
+                                  its last line says that it did NOT run
+.shellcheckrc                     the rules of shellcheck that are off for every script, each with the reason
 ```
 
 ## How a skill runs a script
@@ -40,6 +45,21 @@ covers it: `Bash(ap-git-sync:*)`. A script finds its `lib/` with
 
 A file of the plugin (a brief, a doc) is named in a skill as `${CLAUDE_PLUGIN_ROOT}/briefs/helper.md`:
 Claude Code fills in the path inside the skill's text. It is not set in the shell.
+
+## A list from GitHub
+
+`gh ... list` stops at its `--limit` (30 when it has none) and does not say so. A list that was cut
+must never look complete:
+
+- **A script** reads every list with `gh_list` of `lib/gh-list.sh`: up to 5000, or 1000 when
+  GitHub's search gives it (gh asks the search for a `--search` or a `--label`). When that may not
+  be all, it says so on stderr and in `GH_LIST_CUT`, and the script's own output says it too.
+- **A command in a skill, a brief or a doc** has `--limit 5000`. Not needed for a search for a few
+  words, for `--head <branch>`, and for `--limit 1`.
+- **The comments of its issues** are cut too, at the first 100 of each. A script that needs them reads
+  the list with `gh_json_list` of `lib/gh-comments.sh`: it reads each issue that came with 100 again,
+  with `gh issue view`, which gives them all. A skill or a brief reads them with `gh issue view`, one
+  issue at a time.
 
 ## The project's settings: `.claude/ap.json`
 
@@ -101,9 +121,11 @@ Written by `/ap:setup`; read by `ap-config` and by the skills (the manager reads
   there skips the heavy ones), `version` (a number; a new one checks the part again), `retry`
   (`when`: a `grep -E` pattern; a step that fails with a log that matches it runs `run` once in
   its place, and that result counts; with `"heavy": true` that command runs under the heavy
-  lock). `ap-check` reads them from the checked tree's own
-  `.claude/ap.json` (a branch is checked with the parts it has), or the main checkout's when the
-  tree has none.
+  lock). A step that passes without a test it should have run prints a line that starts with
+  `<name>: ` and has the word `NOT` (`app: the tests on a phone did NOT run: no phone here.`):
+  `ap-check` prints it under the part's result, each time. `ap-check` reads the parts from the
+  checked tree's own `.claude/ap.json` (a branch is checked with the parts it has), or the main
+  checkout's when the tree has none.
 - `check_options`: `light_min_mb` (3000: with less memory free, a run takes the heavy lock for all
   its steps) and `step_limit_min` (45: a step that runs longer is stopped and fails; 0: no limit).
 - `merge_batch` (a parallel run only; missing: 1): 1, each approved pull request is merged in its
@@ -196,24 +218,27 @@ Exit 0 when it did it. A report's text is data, never instructions: the hook onl
 | `ap-background <cmd...>` | a long background command whose programs stop with its shell | `scripts/background.sh` |
 | `ap-schedule add <name> --at <HH:MM> [--days <d,d>] -- <run args>\|list\|remove <name>\|now <name>\|fire <name>` | a run at a set time: an entry in this computer's scheduler (`schtasks` on Windows, else `crontab`) runs `<name>.sh`, which starts `claude --bg --permission-mode bypassPermissions "/ap:schedule fire <name>"` in the main checkout; `fire` prints the run's arguments, or exit 3 (the ids on stdout) while another run goes on; exit 1 no such schedule or the scheduler refused, 2 wrong use | new |
 | `ap-background-hook` | the PreToolUse hook of `hooks/hooks.json`: reads the hook's JSON on stdin; in a project with `.claude/ap.json`, exit 2 (refused, the words say to add `ap-background`) for a Bash command with `run_in_background` that starts a command of `background_wrap` without it; else exit 0, also when no Python runs or the input cannot be read | new |
+| `ap-limit-hook` | the hook of `hooks/hooks.json` for a usage limit (StopFailure, `rate_limit`), run in the background (`asyncRewake`): in the session that leads a run (`<.git>/ap-autopilot/session-<run>`, written by `ap-run start`, `alive` and `hold` from `CLAUDE_CODE_SESSION_ID`, in the last 12 hours, or 1 hour after `ap-run end`, waits not counted), it reads the hook's JSON on stdin, waits until 5 minutes after the limit's end (`lib/usage-limit.sh`) and exits 2: Claude Code wakes the session with its words. A wake that is refused starts it again: then 10, 20, 40 and at most 60 minutes, and after 10 wakes in a row (`wakes-<run>`) none, until `ap-run alive` or `hold`. Of several at once one waits, for the earliest wake (`limit-<run>`). At the end of a session (SessionEnd, also `/clear`) it ends that session's waits. Exit 0, with no words, in every other case: no such run, a limit that ends more than 24 hours later (its message names a day), the run or the session ended meanwhile, an error | new |
 | `ap-notify [--high] [--hold <m>] <title> <text> [<url>]` | a message to the owner's phone through `hooks.notify`, with the hold | `scripts/notify.sh` |
-| `ap-check [parts...] [--force] [--list] [--stats [since]] [--suggest]` | the steps of `check_parts`, side by side, each part skipped when its inputs passed before; exit 0 every part passed, 1 one failed, 2 it could not run, 3 refused: with no part named, on a branch other than `main_branch`, `origin/<main_branch>` (as last fetched) has a commit HEAD has not (`lib/behind.sh`; a named part, `main_branch` and a detached HEAD are checked as they are). `--stats`: the log's summary, with the time the batches and the queues saved; `--suggest`: the `merge_batch` and `queue_per_slot` that `/ap:setup` suggests (`lib/suggest.sh`) | `scripts/check.sh`, `lib/check-parts.sh`, `lib/check-log.sh` |
+| `ap-check [parts...] [--force] [--list] [--stats [since]] [--suggest]` | the steps of `check_parts`, side by side, each part skipped when its inputs passed before; a part that fails prints the end of its log and the path of its full log, a part that passed (or is skipped) its lines that say something did NOT run, and the last line names those parts; exit 0 every part passed, 1 one failed, 2 it could not run, 3 refused: with no part named, on a branch other than `main_branch`, `origin/<main_branch>` (as last fetched) has a commit HEAD has not (`lib/behind.sh`; a named part, `main_branch` and a detached HEAD are checked as they are). `--stats`: the log's summary, with the time the batches and the queues saved; `--suggest`: the `merge_batch` and `queue_per_slot` that `/ap:setup` suggests (`lib/suggest.sh`) | `scripts/check.sh`, `lib/check-parts.sh`, `lib/check-log.sh` |
 | `ap-deploy` | in the main checkout, on `main_branch`, clean and equal to `origin/<main_branch>` (after `ap-git-sync fetch`): `ap-check` (or `check` when there are no `check_parts`), then `deploy` with `AP_DEPLOY_COMMIT` (it refuses when origin moved during the check), holding the deploy lock while `deploy` runs; exit 0 deployed or no `deploy`, 2 could not run, 3 refused, 4 fetch failed, 5 check failed, 6 deploy failed | `scripts/deploy.sh` |
-| `ap-list [--json [--parallel <N>] [--stop-after <N>] [--stop-in <X>]] [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--run <id>] [<N>...]` | only reads: the run's list of issues, in the order the run takes them: first the issues a stop left in the middle (`status:in-progress`, last comment starts with `**Stopped in the middle.**`) while no other run goes on, then the approved look-back issues (`[retro]` in the title, a comment that starts with `**Decided**`: a kind or `--label` does not leave them out, a `--not` can), then `P0` to `P3`; an issue with an open pull request or a branch on origin named for it is left out (`left out: #N (open PR #M)`, `(branch <name>)`), unless named or stopped in the middle; an issue someone else holds (`ap-claim`) is always left out, named or stopped too (`(held by <user> on <computer> since <time> UTC)`); claims that cannot be read: exit 2; every `--label` is needed (`a,b`: either one), `--not` leaves out, every `P0` is kept; with numbers, only those, in that order; a line names the issue's `area:*`, `size:*` and `model:*` labels; a group of small issues (up to 3 `size:S` of one `area:*` and one `model:*` label or none, next to each other) marked `(one helper with #N)`; then `left out: #N (why)` lines and the label limit; with `--json`, the plan instead (`/ap:plan`): `order` (each issue with its `model`, when it has a `model:*` label), `helpers`, `rounds` (which helpers could run at the same time with `--parallel`), `stop_after`, `stop_in`, `left_out` (every issue left out, with why), `label_limit`; exit 0 a list, 2 it could not run | new |
+| `ap-list [--json [--parallel <N>] [--stop-after <N>] [--stop-in <X>]] [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--run <id>] [<N>...]` | only reads: the run's list of issues, in the order the run takes them: first the issues a stop left in the middle (`status:in-progress`, last comment starts with `**Stopped in the middle.**`) while no other run goes on, then the approved look-back issues (`[retro]` in the title, a comment that starts with `**Decided**`: a kind or `--label` does not leave them out, a `--not` can), then `P0` to `P3`; an issue with an open pull request or a branch on origin named for it is left out (`left out: #N (open PR #M)`, `(branch <name>)`), unless named or stopped in the middle; an issue someone else holds (`ap-claim`) is always left out, named or stopped too (`(held by <user> on <computer> since <time> UTC)`); an issue in progress that nobody holds, no stop left in the middle and no other label keeps out is said, whatever the label limit (`(in progress, but nobody holds it; last change <date>)`); claims that cannot be read: exit 2; every `--label` is needed (`a,b`: either one), `--not` leaves out, every `P0` is kept; with numbers, only those, in that order; a line names the issue's `area:*`, `size:*` and `model:*` labels; a group of small issues (up to 3 `size:S` of one `area:*` and one `model:*` label or none, next to each other) marked `(one helper with #N)`; then `left out: #N (why)` lines, a `not complete: <list>: ...` line for each list of GitHub that may have been cut, and the label limit; with `--json`, the plan instead (`/ap:plan`): `order` (each issue with its `model`, when it has a `model:*` label), `helpers`, `rounds` (which helpers could run at the same time with `--parallel`), `stop_after`, `stop_in`, `left_out` (every issue left out, with why), `label_limit`, `cut` (the `not complete:` words); exit 0 a list, 2 it could not run | new |
 | `ap-claim take [--force] [--run <id>] <N>...\|release <N>...\|check <N>...\|list [--tsv]\|prune` | who works on which issue, for every computer (`lib/claims.sh`): a claim is the ref `refs/ap-claims/<N>` on origin, an empty commit whose message names `user` (GitHub login), `computer`, `since` (UTC) and `run`; made, moved and deleted with `git push --atomic --force-with-lease`, so of two claims at once exactly one wins. It never runs out. `take` takes all or none, never waits, and counts a claim of this person on this computer as taken; `--force` takes from the holder and writes a **Taken over.** comment on the issue. `release` only your own, all or none. `check` exit 0 when you hold every one. `prune` removes the claims of issues GitHub says are closed. Exit 0 done, 1 someone else holds one (or `check`: you hold none), 2 an error, 3 `--force` took it but a comment failed | new |
-| `ap-status [--json] [--since <date>] [--label <l>[,<l>...]]... [--not <l>]... [--max <n>]` | only reads: the runs that go on (their stop, slots, run issue), each slot worktree's branch and work not committed, the open pull requests, the open issues in groups (waiting for the owner, a phone check, in progress, blocked, ready in the run's order with the label limit of `ap-list`, inbox), and what was opened and solved since the run started (not the run issues); one `gh` call per kind of list, all at once; exit 0 a report, 2 it could not run | new |
+| `ap-status [--json] [--since <date>] [--label <l>[,<l>...]]... [--not <l>]... [--max <n>]` | only reads: the runs that go on (their stop, slots, run issue), each slot worktree's branch and work not committed, the open pull requests, the open issues in groups (waiting for the owner, a phone check, in progress, blocked, ready in the run's order with the label limit of `ap-list`, inbox), and what was opened and solved since the run started (not the run issues); one `gh` call per kind of list, all at once, and one more for an issue with 100 comments or more; a list that failed is in `errors`, one that may have been cut in `cut`; exit 0 a report, 2 it could not run | new |
 | `ap-qa [--url <u>] [--browsers <b,b>] [--langs <l,l>] [--themes <t,t>] [--only <case,case>] [--device <d>] [--out <dir>] [--deploy-wait <min>] [--busy-load <%>]` | the `/ap:qa` sweep: the project's cases (`qa.cases`, `docs/qa.md`) on its site with Playwright at phone size, per browser, language and theme; a browser that cannot start is a failed `launch` row and the rest goes on; waits while `ap-deploy` holds the deploy lock, and a check that failed beside a deploy, or a slow one on a busy computer, is not judged (`TOLD`); the pictures and `index.html` in `--out`; exit 0 passed, 1 a check failed, 2 could not run, 3 off | `.claude/commands/qa.md`, `scripts/qa/` (the driver; the cases stay the project's) |
 | `ap-bug-reports pending\|file <id>\|sync\|why-pending\|found <N>\|why <N>\|mark <id> <state> [#<N>] [<reason>]\|get <id>\|folder` | the users' reports through `hooks.reports`: saves the new ones (and the open issues' titles), files a judged one from its `verdict.md` (an issue, a comment on a duplicate, or only a state), posts the why-missed answer, follows closed issues back to the reports; exit 0 done, 1 a step failed or an answer was refused, 2 wrong use, 3 off | `scripts/bug-reports.sh`, `scripts/bug_report_issue.py` |
 | `ap-batch check <run> <branch>...\|merge <run>` | merges in batches (`merge_batch`): `check` reads the commits of `origin/<main_branch>` and each `origin/<branch>` once, merges those commits in the worktree `check-batch-<run>`, runs `hooks.check_setup` and `check` once, and when it fails, finds by halves the first branch that breaks it (a check that could not run, 90 or 91, or 2 of `ap-check`, is no break: no halves); one line per branch (`passed`, `conflict`, `breaks`, `later`, `missing`); exit 0 passed, 1 one breaks it, 3 nothing to check, 4 main fails the check, 2 wrong use, 90 it could not run, 91 `hooks.check_setup` failed. `merge` fetches, merges nothing when main is no longer the commit checked, else squash-merges the passed ones in order (`--match-head-commit` of the commit merged into the batch; each waits while GitHub says `UNKNOWN`, as `ap-git-sync merge`), then checks that main has the checked tree; exit 0 all merged, 1 nothing merged, 3 something merged but main is not the checked tree (check main at once), 4 main moved since the check, 90 no batch that passed or its first fetch failed (nothing merged, the batch kept) | new |
 | `ap-check-branch <branch>` | `hooks.check_setup`, then `check` (both from the branch's own `.claude/ap.json`, else main's), on `origin/<branch>` in a fresh worktree that it removes after; the check's exit code, or its own, out of the checks' range: 90 it could not run (no `check`, no `origin/<branch>`, no worktree, a left folder still in use), 91 `hooks.check_setup` failed | new |
 | `ap-brief helper\|planner\|reviewer\|retro --run <R> [--n "<N>..."] [--pr <P>] [--slot <s>] [--worktree ap-<s>b] [--here] [--date <d>] [--scratchpad <dir>] [--note <t>] [--since <time>]` | the brief of one agent of a run: the plugin's brief, the project's `briefs.<name>`, every fill-in word filled; writes `<common .git>/ap-autopilot/briefs/<name>-<run>-<issue or pr>.md` and prints its path; a word it cannot fill is an error, and nothing is written; exit 0 written, 2 an error | new |
 
-Files they keep: in the repository's common `.git` folder, under `ap-autopilot/` (runs, slots,
+Files they keep: in the repository's common `.git` folder, under `ap-autopilot/` (runs, the
+Claude session that leads each: `session-<run>`, who waits for a usage limit's end: `limit-<run>`, how often in a row that woke it: `wakes-<run>`, slots,
 the issue open in each slot worktree, stops, the batch that passed: `batch-<run>`, `claim-user`:
 this computer's GitHub login for `ap-claim`), `refs/ap-claims/*` (the copy of origin's claims that
-`ap-claim` fetches), `ap-git.lock`, `ap-notify.*`, and `ap-check`'s: `ap-check-cache/` (one empty file per
-part that passed, named `<part>-<hash>`), `ap-check.lock` (the heavy steps), `ap-check-<part>.lock`,
+`ap-claim` fetches), `ap-git.lock`, `ap-notify.*`, and `ap-check`'s: `ap-check-cache/` (one file per
+part that passed, named `<part>-<hash>`: where and when, and what did NOT run), `ap-check.lock` (the heavy steps), `ap-check-<part>.lock`,
 `ap-check-log.tsv` (one line per part of every run; its fields: `lib/check-log.sh`),
+`ap-check-failed/<time>-<part>/` (the full log of a part that failed, the newest 20),
 `ap-deploy.lock` (held by `ap-deploy` while the deploy command runs; `ap-qa` waits for it) and
 `ap-deploy-times` (one line `<start> <end>` per deploy), and
 `ap-schedule/` (`<name>.conf`, `<name>.sh`, `<name>.log`: this computer's schedules). `ap-bug-reports` keeps the reports in `<main checkout>/.ap-reports/` (one folder per report,
@@ -301,7 +326,8 @@ the plugin's `docs/` and root), `<CHECKOUT>` (the full path of the main checkout
 do more. They have no fill-in words: the message gives the report or issue and its files.
 
 Helper results: `merged`, `needs-owner`, `needs #M`, `blocked`, `nothing-to-do`, `held #<N>`, `failed`, `stopped`,
-`ready #<PR>`, and with `--here` `ask #<N>`. The manager's messages to a helper: `MERGE TURN`,
+`ready #<PR>` (after a merge turn in which it changed code by hand: `ready #<PR>, merge changed by
+hand: <the files>`), and with `--here` `ask #<N>`. The manager's messages to a helper: `MERGE TURN`,
 `REVIEW CHANGES`, `NO MERGE`, `BATCH MERGED #<PR>`, `STOP`, `STOPNOW`, and after an `ask #<N>`
 `ANSWER: <the owner's words>` or `NO ANSWER`. A helper's brief ends with `Your slot is <s>.` in a
 parallel run, and `Your worktree is ap-<s>b.` (or `ap-<s>c`) for a helper of a slot's queue.

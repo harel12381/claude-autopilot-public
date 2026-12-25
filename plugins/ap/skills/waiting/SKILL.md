@@ -30,13 +30,13 @@ step). No `.claude/ap.json`: say in one line that `/ap:setup` must run first, an
 ## 1. The overview
 
 ```bash
-gh issue list --state open --limit 200 --label "status:waiting-for-owner" --json number,title,labels --jq '
+gh issue list --state open --limit 5000 --label "status:waiting-for-owner" --json number,title,labels --jq '
   map(.p = (([.labels[].name] | map(select(test("^P[0-3]$"))) | first) // "P9")
       | .later = ([.labels[].name] | any(. == "status:later")))
   | sort_by(.later, .p, .number) | .[] | "#\(.number) \(.p) \(if .later then "later " else "" end)\(.title)"'
 gh issue list --state all --search "[autopilot] in:title" --limit 1 --json number,title,state
-gh issue list --state open --label "status:blocked" --limit 50 --json number,title
-gh issue list --state open --label inbox --json number --jq length
+gh issue list --state open --limit 5000 --label "status:blocked" --json number,title
+gh issue list --state open --limit 5000 --label inbox --json number --jq length
 ```
 
 Without `all`, drop the lines marked `later`. Read each waiting issue (`gh issue view <N>`, then

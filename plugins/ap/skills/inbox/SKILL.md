@@ -34,7 +34,7 @@ doing.
 ## Triage mode
 
 ```bash
-gh issue list --state open --label inbox --json number,title,body,createdAt
+gh issue list --state open --limit 5000 --label inbox --json number,title,body,createdAt
 ```
 
 If the list is empty, say the inbox is empty and stop.
@@ -86,7 +86,7 @@ Every triaged issue ends up with, at least:
 
 - exactly one `type:*`
 - exactly one priority (`P0`..`P3`)
-- one `area:*`, when the project uses area labels (`gh label list`)
+- one `area:*`, when the project uses area labels (`gh label list --limit 5000`)
 - `size:*` if it is a task
 - any other label the project's `CLAUDE.md` asks for
 - `status:needs-decision` **only** if a question is still open after you asked the owner,

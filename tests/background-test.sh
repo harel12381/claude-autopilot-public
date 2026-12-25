@@ -16,10 +16,6 @@ export AP_BACKGROUND_WATCH_S=1
 fails=0
 fail() { echo "background-test: $*"; fails=$((fails + 1)); }
 
-PY=
-for p in python3 python; do "$p" -c 'import subprocess' >/dev/null 2>&1 && { PY=$p; break; }; done
-[ -n "$PY" ] || { echo "background-test: needs Python 3 (python3 or python) for its program tree" >&2; exit 1; }
-
 # Writes "<its pid> <its child's pid>" (the operating system's ids: Windows ones on Windows) and
 # waits, as its child does.
 cat >"$T/tree.py" <<'EOF'
@@ -32,12 +28,13 @@ time.sleep(120)
 EOF
 WIN=; command -v cygpath >/dev/null && WIN=1
 running() { # pids files: those of their pids that still run (one process list for all)
-  local list pid
+  local list pid pids
   # On Windows the Windows ids of every process, from Git Bash's own list (`ps -W`, its 4th column;
   # a status letter may come first), which is quick also on a busy computer.
   if [ -n "$WIN" ]; then list=$(ps -W | awk 'NR > 1 { if ($1 !~ /^[0-9]+$/) { $1 = ""; $0 = $0 } print $4 }')
   else list=$(ps -eo pid=,stat= | awk '$2 !~ /^Z/ { print $1 }'); fi # a zombie has ended
-  for pid in $(cat "$@"); do grep -qx " *$pid" <<<"$list" && echo "$pid"; done
+  read -r -d '' -a pids < <(cat "$@")
+  for pid in "${pids[@]}"; do grep -qx " *$pid" <<<"$list" && echo "$pid"; done
 }
 start() { # pids file, the stop: starts a tree through ap-background the way the stop needs
   # `; :` keeps bash from replacing itself with the script, so the shell is its parent.
@@ -68,7 +65,7 @@ for _ in $(seq 40); do
   sleep 0.5
 done
 if [ -n "$left" ]; then
-  fail "a tree still runs after its stop: $(echo $left)"
+  fail "a tree still runs after its stop: ${left//$'\n'/ }"
   for pid in $left; do if [ -n "$WIN" ]; then taskkill //F //T //PID "$pid" >/dev/null 2>&1; else kill -9 "$pid"; fi; done
 fi
 

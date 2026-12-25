@@ -29,7 +29,7 @@ and `site` (the address the steps open).
 ## 1. The overview
 
 ```bash
-gh issue list --state open --limit 200 --label "status:phone-check" --json number,title \
+gh issue list --state open --limit 5000 --label "status:phone-check" --json number,title \
   --jq 'sort_by(.number) | .[] | "#\(.number) \(.title)"'
 ```
 

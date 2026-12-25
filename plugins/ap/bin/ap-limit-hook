@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# The plugin's hook for a usage limit (hooks/hooks.json, StopFailure): when the limit stops the
+# manager of a run or one of its helpers, it waits until the limit is over and wakes the manager,
+# so the run goes on with nobody at the computer. A background command cannot do that: one that
+# ends during the limit is refused with the rest, and its notice does not come again.
+#
+#   ap-limit-hook < hook-input.json
+#
+# Claude Code runs it in the background (asyncRewake) and wakes the session only when it exits
+# with 2, with the words on stderr. Every other way out is 0: another code 2 (bash is too old, no
+# git repository) would wake a session that is still at its limit, again and again.
+#
+# It waits only in the session that leads a run: `ap-run` keeps it in session-<run>. After the
+# run's `end` that session counts for one more hour, for the closing steps, and the time of a
+# wait is not part of that hour. A helper has the session id of its manager. The limit stops the
+# manager and each helper, so the hook runs several times. One of them waits, the one in
+# limit-<run> ("<process id> <when it wakes the session>"): the earliest wake wins, and of equal
+# ones the newest. It also stops waiting when `end` deletes limit-<run>, another session leads
+# the run, or its session ends. While it waits, the run counts as one that goes on.
+#
+# A session ends in two ways. Claude Code says so (SessionEnd): then this script runs again and
+# deletes limit-<run> of each run the session led. After `/clear` the program goes on with
+# another chat, and a wake would reach that one. Or Claude Code was stopped, which does not stop
+# its hooks: then the process that started this one is gone. So hooks.json starts it with `exec`,
+# with no shell between them.
+#
+# It wakes the manager 5 minutes after the limit's end (lib/usage-limit.sh reads it from the
+# message): when the app or the terminal goes on by itself at the end, that comes first. A wake
+# that comes too early is refused, and starts the hook again: it then waits 10 minutes after the
+# end, 20, 40, and at most 60. After 10 wakes in a row (wakes-<run>) it wakes nobody. `ap-run
+# alive` and `hold` start the count again, since the manager answers; after `end` nothing does.
+# It looks at the clock every 30 seconds, since a long sleep stands still while the computer
+# sleeps.
+set -uo pipefail
+trap 'exit 0' EXIT
+MARGIN=${AP_LIMIT_MARGIN_S:-300} STEP=${AP_LIMIT_STEP_S:-30}
+WAKES_MAX=10   # in a row
+CLOSING_MIN=60 # how long after its `end` a run still has closing steps
+
+IFS= read -r -d '' input
+field() { # name: the text of a field of the hook's input, up to a quote inside it (with no Python:
+  # a computer that has none must wake its run too)
+  local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)"
+  if [[ $input =~ $re ]]; then printf '%s' "${BASH_REMATCH[1]}"; fi
+}
+leads() { local id; read -r id 2>/dev/null <"$1" && [ "$id" = "$session" ]; } # session-<run>: this session leads it
+session=$(field session_id)
+# No folder: no run was ever started in this repository (run-dir.sh would make it).
+runs=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/ap-autopilot
+[ -n "$session" ] && [ -d "$runs" ] || exit 0
+
+# Claude Code stops a SessionEnd hook of a plugin after 1.5 seconds: so this comes first, and starts
+# few programs.
+if [ "$(field hook_event_name)" = SessionEnd ]; then
+  waits=()
+  for f in "$runs"/session-*; do ! leads "$f" || waits+=("$runs/limit-${f##*/session-}"); done
+  [ ${#waits[@]} = 0 ] || rm -f "${waits[@]}"
+  exit 0
+fi
+
+LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
+# shellcheck source=plugins/ap/lib/require.sh
+source "$LIB/require.sh"
+# shellcheck source=plugins/ap/lib/run-dir.sh
+source "$LIB/run-dir.sh" # DIR, FRESH_MIN, limit_file, stop_file, wakes_file, pid_runs
+# shellcheck source=plugins/ap/lib/run-stop.sh
+source "$LIB/run-stop.sh" # stop_left
+# shellcheck source=plugins/ap/lib/usage-limit.sh
+source "$LIB/usage-limit.sh" # limit_left
+
+led() { # minutes: session-<run> of each run this session leads and was seen in that time, the newest last
+  find "$DIR" -name 'session-*' -mmin -"$1" -exec grep -lxF -e "$session" {} + | sort
+}
+not_ended() { local f; while IFS= read -r f; do [ ! -f "$DIR/run-${f##*/session-}" ] || echo "$f"; done; }
+take_wait() { # this process is the one that waits (in one step: another one may read the file now)
+  echo "$$ $wake" >"$wait_file.$$" && mv -f "$wait_file.$$" "$wait_file"
+}
+keeps_wait() { # it is still the one that waits
+  local pid at
+  read -r pid at 2>/dev/null <"$wait_file" || return 1
+  [ "$pid" != $$ ] || return 0
+  [ "$at" -gt "$wake" ] && take_wait # a newer one, for a later wake, took the place
+}
+session_open() { # Claude Code, which started this hook, still runs. In Git Bash its id is not known (1).
+  [ "$PPID" -le 1 ] || pid_runs "$PPID"
+}
+
+lead_file=$(led "$FRESH_MIN" | not_ended | tail -n 1)
+[ -n "$lead_file" ] || lead_file=$(led $CLOSING_MIN | tail -n 1)
+[ -n "$lead_file" ] || exit 0
+run=${lead_file##*/session-}
+run_file=$DIR/run-$run wait_file=$(limit_file "$run") wakes_file=$(wakes_file "$run")
+
+read -r wakes 2>/dev/null <"$wakes_file" || wakes=0
+[ "$wakes" -lt $WAKES_MAX ] || exit 0
+now=$EPOCHSECONDS
+printf -v today '%(10#%H * 3600 + 10#%M * 60 + 10#%S)T' "$now" # 10#: 08 is 8
+left=$(limit_left "$(field last_assistant_message)" $((today))) || exit 0
+longer=$((1 << wakes)) # 1, 2, 4, 8, and then 12 times the margin
+over=$((now + left)) wake=$((now + left + MARGIN * (longer < 12 ? longer : 12)))
+
+take_wait
+while [ "$EPOCHSECONDS" -lt $wake ]; do
+  sleep "$STEP"
+  # keeps_wait last: a hook that ends must not take the place of another one.
+  leads "$lead_file" && session_open && keeps_wait || exit 0
+  touch -c "$run_file" "$lead_file" "$wait_file"
+done
+echo $((wakes + 1)) >"$wakes_file"
+rm -f "$wait_file"
+{
+  printf 'The usage limit was over at %(%H:%M)T, and this chat leads the run %s. ' "$over" "$run"
+  echo "When this chat knows nothing of that run, or the run's last step is done: do nothing."
+  echo "First look for a stop from the owner: in this chat (also a message that got no answer), and as **Stop:** on the" \
+    "run issue. STOPNOW wins, else the newest counts."
+  if [ "$(stop_left "$run")" = up ]; then
+    read -r given _ <"$(stop_file "$run")"
+    printf 'If there is none after the stop-in of %(%H:%M)T, its time is up: ' "$given"
+    echo "stop the run at once (\"Stopping a run\" in the ap:run skill), and tell no helper to work on."
+  else
+    echo "If there is none, go on now, as \"After a usage limit\" (the end of section 1 of the ap:run skill) says, and do not" \
+      "wait for the owner."
+  fi
+} >&2
+trap - EXIT
+exit 2

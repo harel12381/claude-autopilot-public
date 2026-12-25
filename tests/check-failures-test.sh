@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests what ap-check does when a step fails or hangs, in a throwaway repository
 # (tests/check-fake.sh):
-#   - a failing part fails the run, and prints the end of its log; the other parts still pass;
+#   - a failing part fails the run, prints the end of its log and keeps all of it, with a retry's too;
+#     the newest 20 are kept; a log that cannot be kept is said; the other parts still pass;
 #   - the retry: a failure whose log matches `when` runs the `run` command instead, and its result
 #     counts; a failure that does not match runs once; a retry with "heavy": true runs under the
 #     heavy lock;
@@ -19,11 +20,41 @@ source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/check-fake.sh"
 
 # A failing part: the end of its log, and the others pass.
-begin; FAKE_FAIL=a/light FAKE_SAY="the words of the failure" check a --force a b; wait
+begin; FAKE_FAIL=a/light FAKE_SAY=$(printf 'line %s\n' {1..100}; echo "the words of the failure") check a --force a b; wait
 [ "$(rc a)" = 1 ] || fail "a failing part did not fail the run: $(out a)"
 grep -q "^a: FAILED" "$T/a.out" && grep -q "^  the words of the failure" "$T/a.out" && grep -q "^Failed: a$" "$T/a.out" ||
   fail "a failing part did not print the end of its log: $(out a)"
 grep -q "^b: passed (" "$T/a.out" || fail "the other part did not pass: $(out a)"
+
+# Its full log is kept, and its path printed; a part that passed keeps none.
+KEPT=$COMMON/ap-check-failed
+kept() { sed -n "s/^$2: the full log: //p" "$T/$1.out"; } # run, part: the folder its line names
+dir=$(kept a a)
+[[ $dir =~ ^"$KEPT"/[0-9]{8}-[0-9]{6}-a$ ]] || fail "a failing part did not name its full log: $(out a)"
+grep -qx "  line 1" "$T/a.out" && fail "a failing part printed more than the end of its log"
+for f in a.log a-light.try; do
+  [ "$(grep -c '^line ' "$dir/$f")" = 100 ] || fail "$f of a failing part is not kept in full: $(ls "$dir")"
+done
+[ -z "$(kept a b)" ] && [ "$(find "$KEPT" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] || fail "a part that passed kept a log: $(ls "$KEPT")"
+# Only the newest 20 stay, and the new one is one of them.
+mkdir "$KEPT"/20200101-0000{10..34}-old
+begin; FAKE_FAIL=a/light check a --force a; wait
+[ "$(find "$KEPT" -mindepth 1 -maxdepth 1 | wc -l)" -eq 20 ] || fail "not 20 logs are kept: $(ls "$KEPT")"
+[ -s "$(kept a a)/a.log" ] && [ -s "$dir/a.log" ] || fail "a new log was deleted: $(ls "$KEPT")"
+[ -d "$KEPT/20200101-000034-old" ] && [ ! -d "$KEPT/20200101-000010-old" ] || fail "the oldest logs were not the ones deleted: $(ls "$KEPT")"
+# Another run's folder of the same second and part is left as it is: one for each second from now on,
+# fewer than 20, so none is deleted.
+rm -rf "$KEPT"; others=()
+for n in {0..18}; do printf -v "others[$n]" '%s/%(%Y%m%d-%H%M%S)T-a' "$KEPT" $((EPOCHSECONDS + n)); done
+mkdir -p "${others[@]}"
+begin; FAKE_FAIL=a/light check a --force a; wait
+[ -s "$(kept a a)/a.log" ] && [ -z "$(find "${others[@]}" -mindepth 1)" ] || fail "a log was kept in another run's folder: $(ls "$KEPT")"
+# A log that cannot be kept is said, and the run ends as before.
+rm -rf "$KEPT"; : >"$KEPT"
+begin; FAKE_FAIL=a/light check a --force a; wait
+[ "$(rc a)" = 1 ] && grep -q "^a: could not keep its full log ($KEPT/" "$T/a.out" && grep -q "^Failed: a$" "$T/a.out" ||
+  fail "a log that cannot be kept was not said: $(out a)"
+rm -f "$KEPT"
 
 # The retry.
 begin; FAKE_FAIL=r/light FAKE_SAY="RETRY-ME: not the code" check a --force r; wait
@@ -35,11 +66,13 @@ begin; FAKE_FAIL=r/light FAKE_SAY="a test failed" check a --force r; wait
 ran r/retry && fail "a failure that does not match the rule was retried"
 # A retry that fails fails the part.
 cat >"$T/fail-retry.sh" <<EOF
-echo RETRY-ME; exit 1
+echo RETRY-ME too; exit 1
 EOF
 write_config "$R" "$(sed "s|\"run\": \"bash $T/fake.sh r retry\"|\"run\": \"bash $T/fail-retry.sh\"|" "$R/.claude/ap.json")"
 begin; FAKE_FAIL=r/light FAKE_SAY=RETRY-ME check a --force r; wait
 [ "$(rc a)" = 1 ] && [ "$(starts r/light)" = 1 ] || fail "a retry that failed passed, or ran more than once: $(out a)"
+grep -qx RETRY-ME "$(kept a r)/r.log" && grep -qx "RETRY-ME too" "$(kept a r)/r.log" ||
+  fail "the log kept has not both the step's words and its retry's: $(out a)"
 # A retry with "heavy": true runs under the heavy lock: after another run's heavy steps, and
 # beside its own run's heavy steps, whose lock it shares (the run keeps it until the retry ends).
 config
@@ -114,6 +147,7 @@ for s in a-light h-heavy; do # a stopped process may take a moment to end
 done
 [ "$(rc a)" = 1 ] && grep -q "^a: FAILED" "$T/a.out" && grep -q "^h: FAILED" "$T/a.out" ||
   fail "a run whose jobs were killed did not fail their parts: exit $(rc a), $(out a)"
+[ -f "$(kept a a)/a-light.try" ] && [ -f "$(kept a h)/h-heavy.try" ] || fail "the words of a killed job's step are not kept: $(out a)"
 for l in "$LOCK" "$COMMON/ap-check-a.lock" "$COMMON/ap-check-h.lock"; do
   [ -d "$l" ] && fail "a run whose jobs were killed did not free ${l##*/}"
 done

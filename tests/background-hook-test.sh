@@ -26,10 +26,7 @@ mkdir -p "$P/web" "$T/other"
 write_config "$P" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main" }'
 
 json() { # text: as a JSON string (on stdin: Git Bash would turn a /path argument into C:/...)
-  local p
-  for p in python3 python; do
-    printf '%s' "$1" | "$p" -I -c 'import json, sys; print(json.dumps(sys.stdin.read()))' 2>/dev/null && return
-  done
+  printf '%s' "$1" | "$PY" -I -c 'import json, sys; print(json.dumps(sys.stdin.read()))'
 }
 native() { # folder: as the programs of this computer write it (Claude Code gives a Windows path there)
   if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi
@@ -111,13 +108,7 @@ write_config "$P" '{ "repo": '
 runs "npm run dev"
 
 # hooks/hooks.json: the Bash tool runs this script.
-H=$ROOT/plugins/ap/hooks/hooks.json
-for p in python3 python; do
-  out=$("$p" -I -c '
-import json, sys
-h = json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
-print(" ".join(x["command"] for e in h if e["matcher"] == "Bash" for x in e["hooks"]))' "$H" 2>&1) && break
-done
+out=$(hook_entries PreToolUse Bash)
 [[ $out == *'${CLAUDE_PLUGIN_ROOT}/bin/ap-background-hook'* ]] || fail "hooks.json does not run ap-background-hook for Bash: $out"
 
 [ "$FAILED" = 0 ] && echo "ap-background-hook: ok"

@@ -125,6 +125,7 @@ check_config_file() { # prints the settings file the parts come from: the checke
   ap_config_file "$root"
 }
 
+# shellcheck disable=SC2034 # the script that sources this file reads them
 check_config_load() { # file: see above
   local out rc=0 v i n
   [ -f "$1" ] || return 1

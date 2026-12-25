@@ -176,7 +176,7 @@ the owner's message at once, even while a helper works.
   `up` (stop at once), `again` (it waited its longest, 100 minutes: run it again, the same way) or
   `cancelled` (nothing to do). Before you start each helper, and whenever you are woken:
   `ap-run stop-left <run id>`. It prints `up` (stop at once: the wait may have been lost with a
-  session) or `<L> of <X>` minutes left. When L is X/2 or less, start no helper on an issue that
+  session, or have ended during a usage limit) or `<L> of <X>` minutes left. When L is X/2 or less, start no helper on an issue that
   is `size:M` or `size:L`, or has no `size:*` label: take the next `size:S` issue in the list, or
   none.
 - **`STOP AFTER <N>`** (the one rule for it; the other texts point here): the issues that run at
@@ -211,7 +211,7 @@ the owner's message at once, even while a helper works.
 git status --short | head -5      # the main checkout must be clean (local .claude/ files aside)
 git switch <main> && ap-git-sync pull   # fetch and pull, one worktree at a time
 git branch --show-current         # on main
-gh pr list --state open --limit 20
+gh pr list --state open --limit 5000
 ap-run start                      # this run's id: keep it, and write it on the run issue
                                   # (a run that /ap:schedule started has its id already: no start)
 ap-claim prune                    # the claims of closed issues go (ap-claim: who holds which issue)
@@ -258,6 +258,33 @@ other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0
   `(branch <name>)`), unless the owner named it in the arguments, or it is
   `(stopped in the middle)`: its helper goes on from the branch.
 
+**After a usage limit, the run goes on by itself.** The timer for it is on from the start of the
+run: you start nothing and stop nothing. When a usage limit stops you or a helper, a hook of the
+plugin (`ap-limit-hook`) waits for the limit's end and wakes you 5 minutes after it (later, when
+the server still refuses). Start no background command for this: one that ends during the limit
+does not wake you. When the hook wakes you, or Claude Code itself does ("Your claude.ai usage limit
+has reset. Continue the task ..."):
+
+1. **This chat knows nothing of the run** (it began after a `/clear`), or the last step of the run
+   is done: do nothing.
+2. `ap-run alive <run id>` (not after `ap-run end`): the hook counts the wakes that nobody answered.
+3. **A stop comes first.** Did the owner send one: in this chat, also in a message that the limit
+   left with no answer, or as `**Stop:**` on the run issue? Or does `ap-run stop-left <run id>`
+   say `up`? Then do it ("Stopping a run") before anything else. Of several, `STOPNOW` wins, else
+   the one that was given last (a stop-in counts from when it was given, not from when it is up).
+   - Each helper that the limit cut off gets the words of the stop, never "Go on".
+   - After a stop that lets agents finish, 5 and 6 still count for the ones with work left.
+   - A stop that is not due yet (`STOP AFTER`, `STOP IN` with time left) goes on counting: start
+     `stop-wait` again, and go on with 4.
+4. When all goes on already (another wake or the owner was first): do nothing more.
+5. Else go on now. Do not wait for a message from the owner. For each helper, reviewer or other
+   agent that was cut off: "The helper was cut off" (step 4 of the run).
+6. What you had in the background may have ended with no notice: look at each one.
+
+The hook does not wait for a limit that ends more than 24 hours later (its message names a day, as
+a weekly one can). It also stops after 10 wakes in a row that the server refused. Then the run goes
+on when the owner writes, or with `/ap:run` later.
+
 ## 2. The list
 
 ```bash
@@ -267,7 +294,10 @@ ap-list --run <run id> [the label limit] [the issue numbers]
 `ap-list` is the one place the list is built (`/ap:status` shows the same list, with the same
 limit). It prints one line per issue, in the order to take them
 (`#47 P2 <title> area:app size:S`), then a `left out: #N (why)` line for each stopped or named
-issue it leaves out, then the label limit (`ap-list --json` names every issue left out, with why).
+issue it leaves out, and for each one in progress that nobody holds, then the label limit
+(`ap-list --json` names every issue left out, with why).
+A `not complete:` line says that a list of GitHub was cut, so issues are missing: write that line
+on the run issue, and go on.
 It leaves out the issues that wait for the owner, are
 blocked, in progress, later, wait for a phone check, `type:decision`, `tracking` and `inbox`. The
 project's part may name more labels to leave out: give each with `--leave-out <label>`. Exit 2:
@@ -317,8 +347,10 @@ gh project item-add <board.number> --owner <board.owner> --url <url of the new i
 ```
 
 Body: who started it and with which arguments, the run's id (from `ap-run start`), then the list
-from step 2 as it stands, with its `left out` lines. Name the stopped issues it takes first in one
-line: `Stopped earlier, taken first: #591, #711.` Simple English
+from step 2 as it stands, with its `left out` lines. Issues that are "in progress, but nobody holds
+it" for 7 days or more go to the owner in one issue with `status:waiting-for-owner`: "Nobody works
+on these. May the next run take them?" Search first: one open issue holds the whole list. Name the
+stopped issues it takes first in one line: `Stopped earlier, taken first: #591, #711.` Simple English
 (`${CLAUDE_PLUGIN_ROOT}/docs/issue_writing.md`). If an `[autopilot]` issue is still open from a run that was cut off, go on in that one instead of
 opening a second, but only when no other run goes on (`ap-run others <run id>` prints nothing). A
 run that is still ending after a `STOP` is not cut off: open a new issue,
@@ -379,6 +411,7 @@ For each issue, in order:
    Do not check on it, do not do part of its work.
    - It reports `ready #<PR>` when its pull request waits for the merge: do the review and the
      check (section 4c), then send it `MERGE TURN` (SendMessage), and wait for its last report.
+     With `merge changed by hand`: section 4b, "Merges, one at a time".
    - **A report with no result word** (`merged`, `needs-owner`, `needs #M`, `blocked`,
      `nothing-to-do`, `held #<N>`, `failed`, `stopped`, `ready #<PR>`): the helper stopped too early. Send it back at once
      (SendMessage): `Go on: wait for your background command with Monitor, and finish the
@@ -452,10 +485,14 @@ ap-qa`), and only when at most one helper runs (its browsers on a busy computer 
 for nothing); otherwise wait for that moment. After the last deploy of the run, when no helper
 runs. `ap-qa` waits by itself while a deploy holds the deploy lock.
 
-**The helper was cut off** (usage limit, a crash, no report): when the session goes on, look at
-what it left (`git status`, `gh pr list`, `git log origin/<main>..origin/<branch> --oneline`),
-then start a fresh helper for the same issue. The brief already tells it to go on from the
-branch.
+**The helper was cut off** (a usage limit, see the end of step 1; a crash; no report): when the
+session goes on, look at what it left (`git status`, `gh pr list --head <branch>`,
+`git log origin/<main>..origin/<branch> --oneline`). After a limit, look for a stop from the owner
+first (the end of step 1). With none, an agent that only a usage limit stopped can go on where it
+was: `SendMessage` to it, `The usage limit is over. Go on. What you had in the
+background may have ended with no notice: look at it first.` When that fails, and after a crash:
+start a fresh agent of the same kind with the same brief (a reviewer for the same pull request, a
+helper for the same issue: its brief already tells it to go on from the branch).
 
 ## 4b. A parallel run (`X<N>`)
 
@@ -533,7 +570,8 @@ worktree (`ap-<s>`, or `ap-<s>b` of a queue) is not there yet (a new worktree wi
 caches takes space), `--min-free-gb 5` when it is already there. The project's part may set other numbers. Exit 3:
 start no new helper now. When none runs: step 1, "Exit 3 while no helper runs". When the cleanup
 prints that the disk or memory fell by a few GB since its last run, write that line on the run
-issue, and start no new helper until a helper ends.
+issue. When memory fell, or the disk fell and less than 30 GB of it are free, start no new helper
+until a helper ends.
 Never run the cleanup without `--older-than` while a helper runs: it would stop that helper's
 test run.
 
@@ -547,6 +585,14 @@ the conflicts, runs the check again, pushes when the merge made a commit, merges
 Then check main (section 4, step 3, "Main after each merge"), and give the turn to the next one.
 Only one helper merges at a time, so every branch is checked on top of everything merged before
 it; `ap-git-sync merge` and `ap-check` refuse a branch that is behind main.
+
+A helper that reports `merge changed by hand` keeps the merge turn, until it merged or got
+`NO MERGE` (only a `P0`'s pull request goes before it). Send the same reviewer only that merge commit
+and those files (SendMessage), before any other review that waits: `PR #<PR> was merged with
+<main> after your review, and code was changed by hand in <the files>. Read only that: in the
+merge commit (git show --remerge-diff), and in every commit after it. Write a new comment, and end
+with one line as before.` `changes`: as in section 4c, step 2; it counts as a round of fixes.
+`approve`, now or after the fixes: send `MERGE TURN` again at once.
 
 **Long check waits.** The project's check may run its heavy steps one at a time, so a helper's
 check can wait for another's. When a helper reports long waits, write them on the run issue.
@@ -624,10 +670,10 @@ second look from a **fresh reviewer agent** that did not see the work, before it
      and keep its answer. From then on this run uses no batches (section 4d): every pull request
      takes its helper's merge turn. Write that in one line on the run issue.
    - Main passes: the branch is the cause. Send the helper (SendMessage): `REVIEW CHANGES on PR
-     #<PR>. The check failed on your branch: <the failing part and its last lines>. Fix it, run
-     the check, push with ap-git-sync, then report ready #<PR> again. Do not merge.` This counts
-     as a round of fixes. When it reports `ready` again: the same reviewer checks the new commits
-     (step 2), then this step again.
+     #<PR>. The check failed on your branch: <the failing part, its last lines, and the path of its
+     full log when the check names one>. Fix it, run the check, push with ap-git-sync, then report
+     ready #<PR> again. Do not merge.` This counts as a round of fixes. When it reports `ready`
+     again: the same reviewer checks the new commits (step 2), then this step again.
 4. **After 2 rounds of fixes** that still do not pass (the review still asks for changes, or the
    check still fails): do not merge. One case gets a third round: the reviewer's last line ends
    `all new from the last fix` (the helper fixed every earlier point, and only the last fix's new
@@ -669,13 +715,12 @@ once, and then merged into main. Their helpers do not run the merge turn's check
    line per branch:
    - `passed <branch>`: checked with the ones before it. Step 3.
    - `conflict <branch>`: it does not merge cleanly. It leaves the batch: send its helper
-     `MERGE TURN` as in section 4b (it merges main, solves the conflict, runs the check, merges),
-     after this batch is merged.
+     `MERGE TURN` as in section 4b, after this batch is merged.
    - `breaks <branch>`: the check fails with it. Send its helper: `REVIEW CHANGES on PR #<PR>.
      The check of a batch failed once your branch was merged on the latest main: <the failing
-     part and its last lines>. Merge the latest main into your branch, fix the cause, run the
-     check, push with ap-git-sync, then report ready #<PR> again. Do not merge.` It counts as a
-     round of fixes (section 4c, step 4).
+     part, its last lines, and the path of its full log when the check names one>. Merge the latest
+     main into your branch, fix the cause, run the check, push with ap-git-sync, then report ready
+     #<PR> again. Do not merge.` It counts as a round of fixes (section 4c, step 4).
    - `later <branch>`, `missing <branch>`: not checked; it stays in the queue for the next batch.
 
    Its exit code: 0 passed, 1 one breaks it, 3 nothing to check (every branch conflicts), 4 main

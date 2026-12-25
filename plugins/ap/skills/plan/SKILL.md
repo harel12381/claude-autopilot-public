@@ -58,6 +58,7 @@ Short lines, nothing the owner does not need now. The parts, in this order; skip
 4. **Left out** (`left_out`): one line each, the issue and its `why` (waits for the owner, a
    phone check, blocked, in progress, an inbox note, later, not in the label limit, not open,
    stopped in the middle while another run goes on). Then the label limit (`label_limit`).
+5. **Not complete** (`cut`): one line each, the list of GitHub that was cut: issues are missing here.
 
 End with one line: before the first helper, the run's planner may still close duplicates and
 split big issues, and leaves out an issue whose branch or pull request is already open; then

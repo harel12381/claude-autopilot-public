@@ -11,7 +11,8 @@
 # that time, or at most 100 minutes (a background command may run 2 hours), then says what
 # `stop-left` says: `up` (stop now), `again` (not yet: run it again) or `cancelled` (a newer stop
 # cleared it). A newer stop-in makes the manager stop the old wait itself. The end of a run
-# (`ap-run end`) clears the time too.
+# (`ap-run end`) clears the time too. A wait that ends during a usage limit wakes nobody: the
+# manager asks `stop-left` after the limit.
 #
 # The time is in <.git>/ap-autopilot/stop-<run>: "<when stop-in ran> <when the run stops>", in
 # seconds since 1970.

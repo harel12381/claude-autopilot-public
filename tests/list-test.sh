@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Tests ap-list, the run's list of issues, with a fake `gh` (first on PATH) that answers each list
-# from a file of the test:
+# from a file of the test, and cuts it where gh does (fake-gh-list.py):
 #   - the order: the issues a stop left in the middle first, then the approved look-back issues,
 #     then P0 to P3 (the lower number first); the labels a run leaves out stay out, and so do the
 #     ones given with --leave-out;
 #   - a stopped issue is one with status:in-progress whose last comment starts with
 #     **Stopped in the middle.**; while another run goes on it is left out, and says why;
+#   - an issue in progress that nobody holds and no stop left in the middle is said, with the day of
+#     its last change, whatever the label limit; one that somebody holds, here or elsewhere, is not,
+#     nor one that another label keeps out (a --leave-out label too);
 #   - an approved look-back issue is a [retro] issue with a **Decided** comment: it passes a kind
 #     or --label limit, and a --not limit can still leave it out;
 #   - the label limit: --label <l> (every --label is needed), --label <a>,<b> (either one),
@@ -16,7 +19,11 @@
 #   - an issue someone else holds (ap-claim; the same person on another computer too) is left
 #     out and said, named or stopped too; one held on this computer is taken; claims that cannot
 #     be read stop the list (exit 2);
-#   - a list that gh cannot give: exit 2, with gh's words.
+#   - an issue with more than 100 comments: the last one counts, and a **Decided** after the 100th;
+#   - a list that gh cannot give, or an issue it cannot read again: exit 2, with gh's words;
+#   - many open issues: all of them are read, also the oldest; each list that is longer than gh
+#     gives is named in a "not complete:" line, and a named issue that is not in it is not said to
+#     be closed.
 #
 #   bash tests/list-test.sh
 set -uo pipefail
@@ -36,14 +43,15 @@ cat >"$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/gh-calls"
 case "\$*" in
-  *"--label status:in-progress"*) f=stopped ;;
+  *"--label status:in-progress"*) f=in_progress ;;
   *"[retro] in:title"*) f=lookback ;;
   "pr list"*) f=prs ;;
+  "issue view "*) f=view ;;
   "issue list"*) f=issues ;;
   *) echo "fake gh: no answer for \$*" >&2; exit 1 ;;
 esac
 [ "\${FAKE_GH_FAIL:-}" != "\$f" ] || { echo "HTTP 502: bad gateway" >&2; exit 1; }
-cat "$T/gh/\$f.json" 2>/dev/null || echo '[]'
+exec "$PY" -I "$ROOT/tests/fake-gh-list.py" "$T/gh/\$f.json" "\$@"
 EOF
 chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH"
@@ -69,15 +77,19 @@ issue() { # number, title, labels...
   issue 13 'Stopped chore' P3 type:chore status:in-progress; echo ","
   issue 15 '[autopilot] Run of today' tracking; echo ","
   issue 18 'Working' P1 type:bug status:in-progress; echo ","
+  issue 23 'Ask on the way' P1 status:in-progress status:waiting-for-owner; echo ","
+  issue 24 'In parts' tracking status:in-progress; echo ","
   issue 20 '[retro] Lessons from the run of one day' P2 type:chore area:tooling; echo ","
   issue 21 '[retro] Lessons waiting' P2 type:chore area:tooling status:waiting-for-owner; echo ","
   issue 22 '[retro] Lessons not decided' P2 type:chore area:tooling
   echo "]"
 } >"$T/gh/issues.json"
-cat >"$T/gh/stopped.json" <<'EOF'
-[{"number":12,"comments":[{"body":"Took it."},{"body":"**Stopped in the middle.** The branch has the fix."}]},
- {"number":13,"comments":[{"body":"\n**Stopped in the middle.** Half done."}]},
- {"number":18,"comments":[{"body":"**Stopped in the middle.** Once."},{"body":"Went on with it."}]}]
+cat >"$T/gh/in_progress.json" <<'EOF'
+[{"number":12,"updatedAt":"2026-12-01T08:00:00Z","comments":[{"body":"Took it."},{"body":"**Stopped in the middle.** The branch has the fix."}]},
+ {"number":13,"updatedAt":"2026-12-02T08:00:00Z","comments":[{"body":"\n**Stopped in the middle.** Half done."}]},
+ {"number":23,"updatedAt":"2026-12-03T08:00:00Z","comments":[]},
+ {"number":24,"updatedAt":"2026-12-03T08:00:00Z","comments":[]},
+ {"number":18,"updatedAt":"2026-12-03T08:00:00Z","comments":[{"body":"**Stopped in the middle.** Once."},{"body":"Went on with it."}]}]
 EOF
 cat >"$T/gh/lookback.json" <<'EOF'
 [{"number":20,"comments":[{"body":"**Decided** (Dana, 2026-11-01)\n1. yes"},{"body":"Point 1 is half done."}]},
@@ -102,6 +114,11 @@ takes() { # name, args..., then "--", then the numbers it must list, in order
   [ "$(cat "$T/$name.rc")" = 0 ] || fail "$name: exit $(cat "$T/$name.rc"): $(cat "$T/$name.err")"
   [ "$(cat "$T/$name.nums")" = "$want" ] || fail "$name: takes '$(cat "$T/$name.nums")', not '$want': $(cat "$T/$name.out")"
 }
+nobody() { # name, the lines on issues in progress that nobody holds, "" for none
+  local got
+  got=$(grep "nobody holds" "$T/$1.out")
+  [ "$got" = "$2" ] || fail "$1: in progress, and nobody holds it: '$got', not '$2'"
+}
 says() { grep -qF -- "$2" "$T/$1.out" || fail "$1: no '$2' in: $(cat "$T/$1.out")"; }
 
 # No limit: stopped (P2, P3), the look back, then the rest by priority and number.
@@ -109,6 +126,8 @@ takes all -- 12 13 20 2 5 8 1 7 22 6
 says all "#12 P2 Stopped bug area:app (stopped in the middle)"
 says all "#20 P2 [retro] Lessons from the run of one day area:tooling (approved look back)"
 says all "#6 P3 Big app bug area:app size:L"
+FORGOTTEN="left out: #18 (in progress, but nobody holds it; last change 2026-12-03)"
+nobody all "$FORGOTTEN"
 [ "$(wc -l <"$T/gh-calls")" -eq 4 ] || fail "all: not one gh call per list: $(cat "$T/gh-calls")"
 grep -q -- "--repo o/n" "$T/gh-calls" || fail "all: gh is not asked about the repo of ap.json: $(cat "$T/gh-calls")"
 takes leave --leave-out area:map -- 12 13 20 2 8 1 7 22 6
@@ -121,6 +140,9 @@ says bugs "label limit: type:bug"
 takes bugs-app --label type:bug --label area:app -- 12 20 2 1 6
 takes app-or-map --label area:app,area:map -- 12 20 2 5 8 1 6
 says app-or-map "label limit: area:app or area:map"
+nobody app-or-map "$FORGOTTEN"
+list session --leave-out type:bug
+nobody session ""
 takes not-engine --not area:engine -- 12 13 20 2 5 8 1 22 6
 takes not-tooling --not area:tooling -- 12 13 2 5 8 1 7 6
 takes together --label type:bug --label area:app,area:map --not size:L -- 12 20 2 5 1
@@ -132,6 +154,22 @@ takes other -- 20 2 5 8 1 7 22 6
 says other "left out: #12 (stopped in the middle, but another run goes on: $run)"
 takes mine --run "$run" -- 12 13 20 2 5 8 1 7 22 6
 (cd "$M" && ap-run end "$run" >/dev/null 2>&1)
+
+# Long issues: a list has only the first 100 comments of each. #18's last comment is a stop now, #12's
+# is not any more, and #22 is decided after its 100th.
+cp "$T/gh/in_progress.json" "$T/gh/lookback.json" "$T"
+cat >"$T/gh/in_progress.json" <<EOF
+[{"number":12,"updatedAt":"2026-12-04T08:00:00Z","comments":$(comments 101 "**Stopped in the middle.** Once." "Went on with it.")},
+ {"number":18,"updatedAt":"2026-12-05T08:00:00Z","comments":$(comments 117 "**Stopped in the middle.** Half done.")}]
+EOF
+echo "[{\"number\":22,\"comments\":$(comments 101 "**Decided** (Dana)")}]" >"$T/gh/lookback.json"
+takes long -- 18 22 2 5 8 1 7 20 6
+nobody long "left out: #12 (in progress, but nobody holds it; last change 2026-12-04)"
+[ "$(grep -c "^issue view" "$T/gh-calls")" = 3 ] || fail "long: not each long issue is read again: $(cat "$T/gh-calls")"
+FAKE_GH_FAIL=view list noview
+[ "$(cat "$T/noview.rc")" = 2 ] && grep -q "gh could not list in_progress: HTTP 502" "$T/noview.err" ||
+  fail "gh could not read an issue again: exit $(cat "$T/noview.rc"): $(cat "$T/noview.err")"
+mv "$T/in_progress.json" "$T/lookback.json" "$T/gh/"
 
 # Issue numbers: only those, in that order, with the limit (a P0 is kept); a closed one is said.
 takes named --label type:bug 7 8 99 2 -- 7 2
@@ -155,15 +193,20 @@ rm "$T/gh/prs.json"
 claim() { (cd "$M" && AP_CLAIM_USER=$1 AP_CLAIM_COMPUTER=$2 ap-claim take "${@:3}" >/dev/null) || fail "could not claim ${*:3}"; }
 claim sam pc2 5 12
 claim tester laptop 8
-claim tester test-pc 2
+claim tester test-pc 2 18
 takes held -- 13 20 2 1 7 22 6
+nobody held ""
 says held "left out: #5 (held by sam on pc2 since"
 says held "left out: #12 (stopped in the middle, held by sam on pc2 since"
 says held "left out: #8 (held by tester on laptop since"
 takes held-named 5 2 -- 2
 says held-named "left out: #5 (held by sam on pc2 since"
 says held-named "ap-claim take --force 5)"
-g -C "$M" push -q origin :refs/ap-claims/5 :refs/ap-claims/12 :refs/ap-claims/8 :refs/ap-claims/2 || fail "could not remove the claims"
+g -C "$M" push -q origin :refs/ap-claims/5 :refs/ap-claims/12 :refs/ap-claims/8 :refs/ap-claims/2 :refs/ap-claims/18 || fail "could not remove the claims"
+claim sam pc2 18
+list held-far
+nobody held-far ""
+g -C "$M" push -q origin :refs/ap-claims/18 || fail "could not remove the claim"
 g -C "$M" remote set-url origin "$T/nowhere.git"
 list noclaims
 { [ "$(cat "$T/noclaims.rc")" = 2 ] && grep -q "the claims cannot be read" "$T/noclaims.err"; } ||
@@ -178,6 +221,24 @@ list word nothing
 FAKE_GH_FAIL=lookback list nogh
 [ "$(cat "$T/nogh.rc")" = 2 ] && grep -q "HTTP 502" "$T/nogh.err" ||
   fail "gh failed: exit $(cat "$T/nogh.rc"): $(cat "$T/nogh.err")"
+
+# More open issues than gh_list asks for: the list says that it was cut.
+long_list 5001 >"$T/gh/issues.json"
+takes cut-issues 1 7 -- 7
+says cut-issues "left out: #1 (not in the list, which was cut)"
+says cut-issues "not complete: issues: the list stops at 5000"
+# Many, but not that many: the oldest one is there, and nothing is said.
+long_list 616 >"$T/gh/issues.json"
+list many
+[ "$(wc -w <"$T/many.nums" | tr -d ' ')" = 616 ] || fail "616 open issues: it lists $(wc -w <"$T/many.nums")"
+takes oldest 1 -- 1
+grep "not complete" "$T/many.out" "$T/oldest.out" && fail "616 open issues: a whole list is said to be cut"
+# Another list that was cut is named, and the list of issues is not.
+long_list 1001 >"$T/gh/lookback.json"
+takes cut-lookback 700 99 -- 99
+says cut-lookback "left out: #700 (not open)"
+[[ "$(grep "^not complete:" "$T/cut-lookback.out")" == "not complete: lookback: the list stops at 1000"* ]] ||
+  fail "cut-lookback: not one line that names it: $(cat "$T/cut-lookback.out")"
 
 [ "$FAILED" = 0 ] && echo "ap-list: ok"
 exit "$FAILED"
