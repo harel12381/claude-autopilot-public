@@ -7,7 +7,8 @@
 #     the run, the issues (with and without #), the pull request;
 #   - the project's own part comes after the plugin's brief, under its line;
 #   - with a board, the <BOARD> line names it; without one, the line is gone; the same for the
-#     planner's <MODELS> line and models.guide (a file of the project);
+#     planner's <MODELS> line and models.guide (a file of the project), and for its <COMPUTERS> step
+#     and the kinds of `computers` that have paths and are not this computer's;
 #   - a planner with --since gets the part that reads only what changed since then, with the time and
 #     the run in it; without it, it does not; a value that is no date, and any other brief, is an error;
 #   - a helper of a parallel run gets its slot and worktree lines, --older-than 90 on its cleanup,
@@ -102,6 +103,16 @@ for since in yesterday '2026-12-20"; date' 2026-12-20T10:15; do
   run planner --run 11 --n 7 --since "$since"; rc=$?
   [ $rc = 2 ] || fail "planner --since '$since': exit $rc, not 2"
 done
+# Work for one kind of computer: a step for the others, with its label and folders; none on that kind.
+write_config "$M" "{ $CONFIG, \"computers\": { \"mac\": { \"only\": [\"needs-mac\"], \"paths\": [\"ios\", \"apps/mac\"] }, \"windows\": { \"only\": [\"needs-windows\"] } } }"
+AP_SYSTEM=linux run planner --run 12 --n "7 8"; rc=$?
+[ $rc = 0 ] && grep -qF 'Only a mac can build and test `ios` and `apps/mac`' "$B/planner-12-7.md" &&
+  grep -qF -- '--add-label needs-mac' "$B/planner-12-7.md" && ! grep -q 'needs-windows' "$B/planner-12-7.md" ||
+  fail "planner on linux with computers: exit $rc, or its step is wrong ($(cat "$T/err"))"
+left "$B/planner-12-7.md"
+AP_SYSTEM=mac run planner --run 12 --n "7 8"; rc=$?
+[ $rc = 0 ] && ! grep -q 'needs-mac' "$B/planner-12-7.md" || fail "planner on a mac: exit $rc, or it splits the mac's work off"
+
 # The planner and run's command for --since pick the same summary, and the time that run looks for in it is written as the planner's brief says.
 grep -qF 'Started: <the time you noted>. Read:' "$B/planner-11-7.md" && grep -qF '"Started: (?<t>' "$ROOT/plugins/ap/skills/run/SKILL.md" ||
   fail "the planner's summary and run's command for --since do not name the same line"

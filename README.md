@@ -172,6 +172,33 @@ Two settings of `.claude/ap.json`, for `/ap:run X<N>`:
 from free memory and disk, the size of a built worktree and the check's time). `ap-check --stats` says how much time each saved, and
 so does the run's closing comment.
 
+## Runs on several computers
+
+Some work needs one kind of computer: only a Mac builds an iPhone app. `.claude/ap.json` says which:
+
+```json
+"computers": { "mac": { "only": ["needs-mac"], "paths": ["apps/ios"] } }
+```
+
+Then you write the same `/ap:run` on every computer, with no list of numbers:
+
+- **On any other computer**, the run takes everything but the issues labelled `needs-mac`. Its planner
+  splits an issue that also has work in `apps/ios`: that part becomes an issue of its own, with the
+  label, that says `Needs #<n> first.` The rest is built and merged without waiting for the Mac.
+- **On the Mac**, the run takes only the `needs-mac` issues (and every `P0`: a red main). When none is
+  left, it waits for the runs on the other computers, and takes the new ones they open.
+- `/ap:run everything` on the Mac takes the other issues too, for a day when only the Mac runs. Issue
+  numbers do the same. An issue the Mac holds already stays with it.
+- `/ap:plan` shows what a run on this computer would take.
+
+When you do write issue numbers (`/ap:run 47 58 60`), the run claims all of them at its start, so a run
+on another computer leaves them out, also the ones that still wait for their turn. A number that
+someone else holds is left out, and named. What never started is given back when the run ends or is
+stopped; after a crash, 12 hours later.
+
+`mac`, `linux` and `windows` may be there, each with its labels (`only`) and, when the planner should
+split issues, its folders (`paths`). Missing: every computer takes every issue.
+
 ## A model for each issue
 
 A label `model:<name>` on an issue (`model:fable`, `model:opus`, `model:sonnet`) picks the model of

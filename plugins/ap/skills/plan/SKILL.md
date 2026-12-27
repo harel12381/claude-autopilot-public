@@ -24,6 +24,7 @@ its lines, `/ap:plan` its plan with `--json`):
 | issue numbers (`47 58`) | `47 58` |
 | a kind (`bugs`, `features`, `tests`, `chores`) | `--label type:bug` (`type:feature`, `type:test`, `type:chore`) |
 | a label limit (`only <label>`, `not <label>`) | as step 2 of `run` gives it: `--label <l>` (`<a>,<b>`: either one), `--not <l>` |
+| `everything` | `--everything` |
 | `X<N>` (or `x<N>`) | `--parallel <N>` |
 | `stop-after <N>` (`STOP AFTER <N>`) | `--stop-after <N>` |
 | `stop-in <X>` (`STOP IN <X>`) | `--stop-in <X>` |
@@ -57,7 +58,7 @@ Short lines, nothing the owner does not need now. The parts, in this order; skip
    not), and `stop_in` (in the second half of the time, only these `size:S` issues start).
 4. **Left out** (`left_out`): one line each, the issue and its `why` (waits for the owner, a
    phone check, blocked, in progress, an inbox note, later, not in the label limit, not open,
-   stopped in the middle while another run goes on). Then the label limit (`label_limit`).
+   stopped in the middle while another run goes on, for another kind of computer). Then the label limit (`label_limit`).
 5. **Not complete** (`cut`): one line each, the list of GitHub that was cut: issues are missing here.
 
 End with one line: before the first helper, the run's planner may still close duplicates and

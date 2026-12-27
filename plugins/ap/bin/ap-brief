@@ -26,6 +26,8 @@ source "$LIB/require.sh"
 source "$LIB/config.sh" # ap_config_file, ap_python
 # shellcheck source=plugins/ap/lib/run-dir.sh
 source "$LIB/run-dir.sh" # MAIN, COMMON, DIR
+# shellcheck source=plugins/ap/lib/computer.sh
+source "$LIB/computer.sh" # computer_system
 
 help() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; }
 case ${1:-} in
@@ -48,6 +50,8 @@ file=$(ap_config_file) || exit 2
 [ -f "$file" ] || { echo "ap-brief: there is no .claude/ap.json: run /ap:setup first" >&2; exit 2; }
 out=$DIR/briefs/$name-${run#\#}${which:+-$which}.md
 rc=0
+AP_SYSTEM=$(computer_system) # what the planner splits off depends on the computer it runs on
+export AP_SYSTEM
 path=$(ap_python "$(<"$LIB/brief.py")" "$file" "$name" "$(native "$(readlink -f "$LIB/..")")" "$(native "$MAIN")" \
   "$(native "$COMMON")" "$(native "$out")" "${@:2}") || rc=$?
 [ $rc = 0 ] || exit 2

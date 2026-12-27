@@ -136,6 +136,35 @@ def models_line(conf, checkout):
             "your own. Not sure: leave it out." % guide)
 
 
+def computers_line(conf, system):
+    """The planner's step for work that only one kind of computer can do, on any other computer: the
+    systems of the setting `computers` that name their folders (`paths`)."""
+    setting_ = setting(conf, "computers") or {}
+    if not isinstance(setting_, dict):
+        raise Bad(".claude/ap.json: computers must be an object")
+    out = []
+    for name, c in setting_.items():
+        paths, only = (c.get(k) for k in ("paths", "only")) if isinstance(c, dict) else (None, None)
+        if name == system or not paths or not only:
+            continue
+        if not all(isinstance(v, list) and all(isinstance(x, str) for x in v) for v in (paths, only)):
+            raise Bad(".claude/ap.json: computers.%s: only and paths must be lists of texts" % name)
+        out.append("""**Work for a %(name)s.** Only a %(name)s can build and test %(paths)s. Its issues have the label
+   `%(label)s`, and only a run on a %(name)s takes them. For each issue of the list without that label, of any
+   size (one to leave alone aside):
+   - All its work is there: add the label (`gh issue edit <n> --add-label %(label)s`).
+   - Part of its work is there: move that part to one new issue, also when the text does not name its
+     parts. Its title names the part; its body has "Part of #<n>", `Needs #<n> first.`, what to build, a
+     "When is it done", and the `**Decided**` part as in point 3. Its labels: the same `type:*`, `area:*`,
+     priority and `model:*`, its own `size:*`, and `%(label)s`. When #<n> itself needs an issue whose part for a %(name)s
+     is #<k>: also `Needs #<k> first.` Then add a line at the end of the body of #<n> (the rest kept as
+     it is): `The part for a %(name)s is #<m>. Leave it out here.` #<n> stays an issue of the list, with
+     no `tracking` label. It has such a line already: do nothing.
+   - Not sure whether it touches %(paths)s: look at the code. Still not sure: change nothing, and name it in
+     your summary.""" % {"name": name, "label": only[0], "paths": " and ".join("`%s`" % p for p in paths)})
+    return "\n   ".join(out) or None
+
+
 def make(name, conf, plugin, checkout, common, opts):
     text = read(os.path.join(plugin, "briefs", name + ".md")).rstrip("\n")
     files = project_files(conf, checkout)
@@ -144,6 +173,7 @@ def make(name, conf, plugin, checkout, common, opts):
     if "here" in opts:
         text += "\n\n" + read(os.path.join(plugin, "briefs", "here.md")).strip("\n")
     whole_lines = {"<BOARD>": board_line(conf), "<MODELS>": models_line(conf, checkout),
+                   "<COMPUTERS>": computers_line(conf, os.environ.get("AP_SYSTEM")),
                    "<SINCE>": read(os.path.join(plugin, "briefs", "since.md")).strip("\n") if "since" in opts else None}
     lines = []
     for line in text.split("\n"):

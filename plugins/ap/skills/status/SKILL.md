@@ -62,6 +62,8 @@ this order; skip an empty one:
    `blocked` (with `why`, when the report has it), `ready` (the order the next run takes them; the
 `lookback` ones are approved look-back issues; the issues a stop left in the middle are under
 `in_progress`, and the next run takes them before these, once no other run goes on),
+   `other_computer` (when the report has it: a run on this computer leaves these to another kind of
+   computer, `computers` of `.claude/ap.json`; only the count),
    `inbox` (with "`/ap:inbox` sorts them" when there are any). `later` is one number.
 5. **Since** `since.from` (the run's start, or the last 24 hours): the issues opened (count and
    numbers), the issues solved (count, and each number with its pull request), and the ones

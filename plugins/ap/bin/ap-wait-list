@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Waits for the next issue of a run whose list is empty for now: on a computer that takes only some
+# issues (`computers` of .claude/ap.json), the run of another computer still opens issues for it,
+# or finishes the ones that its own wait for. It only reads. The manager of /ap:run runs it in the
+# background (section 5 of skills/run/SKILL.md).
+#
+#   ap-wait-list <run issue> [--skip "<N>..."] [--needs <N>:<M>]... [-- <the options of ap-list>]
+#
+#   <run issue>  this run's own [autopilot] issue: every other open one is another run
+#   --skip       issues that this run is done with, though they are still open
+#   --needs      issue N waits until #M is closed (from the planner or a helper)
+#
+# Every 5 minutes it fetches, and runs ap-list. Its first line says why it ended:
+#   list   an issue can start now; the whole list of ap-list follows
+#   over   nothing to take, and no other run goes on: no other open run issue changed in the last 6 hours
+#   again  it waited its longest, 100 minutes (a background command may run 2 hours): run it again
+# Exit 0: one of these; 2: wrong use, or GitHub or ap-list failed 3 times in a row (its words on
+# stderr).
+set -euo pipefail
+LIB=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib
+# shellcheck source=plugins/ap/lib/require.sh
+source "$LIB/require.sh"
+# shellcheck source=plugins/ap/lib/config.sh
+source "$LIB/config.sh" # ap_config
+# shellcheck source=plugins/ap/lib/gh-list.sh
+source "$LIB/gh-list.sh" # gh_list
+EVERY_S=${AP_WAIT_LIST_EVERY_S:-300} MAX_S=${AP_WAIT_LIST_MAX_S:-6000} FRESH_S=21600
+
+usage() {
+  echo "usage: ap-wait-list <run issue> [--skip \"<N>...\"] [--needs <N>:<M>]... [-- <the options of ap-list>]" >&2
+  exit 2
+}
+run=${1:-}
+[[ $run =~ ^#?[0-9]+$ ]] || usage
+run=${run#\#}
+shift
+declare -A skip=() needs=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --skip)
+      [[ ${2:-} =~ ^[#0-9\ ]*$ ]] && [ $# -ge 2 ] || usage
+      for n in ${2//#/}; do skip[$n]=1; done
+      shift ;;
+    --needs)
+      [[ ${2:-} =~ ^#?([0-9]+):#?([0-9]+)$ ]] || usage
+      needs[${BASH_REMATCH[1]}]+="${BASH_REMATCH[2]} "
+      shift ;;
+    --) shift; break ;;
+    *) usage ;;
+  esac
+  shift
+done
+repo=$(ap_config repo) || { echo "ap-wait-list: .claude/ap.json has no repo: run /ap:setup first" >&2; exit 2; }
+
+waits() { # issue: one of the issues it needs is still open. Exit 2: gh failed
+  local m state
+  for m in ${needs[$1]:-}; do
+    state=$(gh issue view "$m" --repo "$repo" --json state --jq .state) || return 2
+    [ "$state" != OPEN ] || return 0
+  done
+  return 1
+}
+look() { # sets answer: list, over, or "" (wait on). Exit 2: a step failed
+  local n rc others
+  answer=
+  ap-git-sync fetch --quiet >&2 || return 2
+  list=$(ap-list "${@}") || return 2
+  while read -r n; do
+    [ -z "${skip[$n]:-}" ] || continue
+    rc=0; waits "$n" || rc=$?
+    case $rc in 1) answer=list; return 0 ;; 2) return 2 ;; esac
+  done < <(sed -nE 's/^#([0-9]+) .*/\1/p' <<<"$list")
+  others=$(gh_list "the run issues" \
+    ".[] | select(.number != $run and (.title | startswith(\"[autopilot]\")) and (.updatedAt | fromdateiso8601) > (now - $FRESH_S)) | .number" \
+    issue list --repo "$repo" --state open --label tracking --json number,title,updatedAt) || return 2
+  [ -n "$others" ] || answer=over
+}
+
+end=$((EPOCHSECONDS + MAX_S)) failed=0
+while :; do
+  if look "$@"; then
+    failed=0
+    case $answer in
+      list) printf 'list\n%s\n' "$list"; exit 0 ;;
+      over) echo over; exit 0 ;;
+    esac
+  else
+    failed=$((failed + 1))
+    [ "$failed" -lt 3 ] || { echo "ap-wait-list: it failed 3 times in a row" >&2; exit 2; }
+  fi
+  [ $((EPOCHSECONDS + EVERY_S)) -le "$end" ] || { echo again; exit 0; }
+  sleep "$EVERY_S"
+done

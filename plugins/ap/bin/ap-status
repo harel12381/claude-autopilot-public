@@ -14,8 +14,8 @@
 #   --max     the lines each group shows (default 5); the rest is counted as "and N more"
 #
 # Each list comes from one `gh` call (open issues, the blocked ones with their comments, the
-# [retro] ones with their comments, open pull requests, run issues, issues opened, closed, pull
-# requests merged since), and one more for an issue with 100 comments or more
+# [retro] ones with their comments, open pull requests, the merged ones' last commits, run issues,
+# issues opened, closed, pull requests merged since), and one more for an issue with 100 comments or more
 # (lib/gh-comments.sh). A list that fails is named in the report ("Could not read"), and the rest
 # still shows; so is one that may have been cut ("Not complete", lib/gh-list.sh).
 # The runs, slots and stops are the files of ap-run (lib/run-dir.sh). lib/status.py builds the
@@ -34,6 +34,8 @@ source "$LIB/run-dir.sh" # MAIN, DIR, going_on, stop_file, remote_branches, file
 source "$LIB/run-stop.sh" # stop_left
 # shellcheck source=plugins/ap/lib/facts.sh
 source "$LIB/facts.sh" # part, gh_part, gh_parts
+# shellcheck source=plugins/ap/lib/computer.sh
+source "$LIB/computer.sh" # computer_facts
 
 usage() { echo "usage: ap-status [--json] [--since <date>] [--label <l>[,<l>...]]... [--not <l>]... [--max <n>]" >&2; exit 2; }
 report_args=() since=
@@ -93,6 +95,7 @@ with_colon() { sed -E 's/([+-][0-9]{2})([0-9]{2})$/\1:\2/'; } # +0200 -> +02:00,
   part main
   printf '%s\t%s\n' "$(git -C "$MAIN" branch --show-current 2>/dev/null || true)" "$(dirty "$MAIN")"
   part branches; remote_branches
+  computer_facts || exit 2
   # shellcheck source=plugins/ap/lib/claims.sh
   if (source "$LIB/claims.sh" && claims_load 2>/dev/null && { part claims; [ -z "$CLAIMS_NOW" ] || echo "$CLAIMS_NOW"; }); then :
   else part error; echo "claims: ap-claim list could not read them from origin"
@@ -114,6 +117,7 @@ with_colon() { sed -E 's/([+-][0-9]{2})([0-9]{2})$/\1:\2/'; } # +0200 -> +02:00,
     gh_part run_issues issue list --repo "$repo" --state open --label tracking \
       --search "[autopilot] in:title" --json number,title,url,body,comments
   fi
+  gh_part merged_heads pr list --repo "$repo" --state merged --json number,headRefName,headRefOid
   gh_part opened issue list --repo "$repo" --state all --search "created:>=$since" --json number
   gh_part closed issue list --repo "$repo" --state closed --search "closed:>=$since" \
     --json number,title,labels,stateReason,closedByPullRequestsReferences

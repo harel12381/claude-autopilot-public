@@ -173,10 +173,11 @@ def build(facts, max_items, limit):
     taken, _, _ = run_list(facts, limit, (), [])
     ready = {issue["number"]: mark for issue, mark in taken}
     branch_of = {}
-    for line in one(facts, "branches").splitlines():
-        branch_of.setdefault(branch_issue(line.strip()), line.strip())
+    for branch in open_branches(facts):
+        branch_of.setdefault(branch_issue(branch), branch)
     held = claims(facts)
-    groups = {k: [] for k in ("owner", "phone", "in_progress", "blocked", "ready", "inbox")}
+    groups = {k: [] for k in ("owner", "phone", "in_progress", "blocked", "ready", "other_computer", "inbox")}
+    system, by_system = computers(facts)
     later = 0
     for issue in sorted(issues, key=order):
         names = labels(issue)
@@ -200,10 +201,14 @@ def build(facts, max_items, limit):
             groups["inbox"].append(line_of(issue))
         elif "status:later" in names:
             later += 1
+        elif needs_other(issue, system, by_system) or left_to_others(issue, system, by_system):
+            groups["other_computer"].append(line_of(issue))
     groups["ready"] = [line_of(issue, lookback=mark == "approved look back") for issue, mark in taken]
     groups["owner"].sort(key=lambda i: bool(i.get("later")))
     if not groups["phone"] and not parts_cfg.get("phone_check"):
         del groups["phone"]
+    if not by_system:
+        del groups["other_computer"]
     shown = {k: {"total": len(v), "items": v[:max_items], "more": max(0, len(v) - max_items)}
              for k, v in groups.items()}
     if "issues" not in facts:  # the list of open issues could not be read: no group is known
@@ -261,7 +266,8 @@ def build(facts, max_items, limit):
 
 GROUP_NAMES = {"owner": "Waiting for {owner}", "phone": "Waiting for a phone check",
                "in_progress": "In progress", "blocked": "Blocked",
-               "ready": "Ready for the next run", "inbox": "Inbox"}
+               "ready": "Ready for the next run",
+               "other_computer": "For a run on another computer", "inbox": "Inbox"}
 
 
 def issue_text(i):
