@@ -2,12 +2,13 @@
 # The run's list: the open issues a run takes, in the order it takes them. /ap:run builds its
 # list with it (step 2 of skills/run/SKILL.md); it only reads.
 #
-#   ap-list [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--run <run id>] [<N>...]
+#   ap-list [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--everything] [--run <run id>] [<N>...]
 #   ap-list --json [--parallel <N>] [--stop-after <N>] [--stop-in <X>] [the options above]
 #
 #   --label      a label limit: every --label is needed; a,b means either one
 #   --not        leaves out the issues with that label
 #   --leave-out  one more label that keeps an issue out (the project's own), as status:blocked does
+#   --everything a computer with labels of its own (below) takes the other issues too
 #   --run        this run's id: the other runs that go on are the ones that are not it
 #   <N>...       only these issues, in this order (the label limit still holds)
 #   --json       the plan of the run instead (/ap:plan): the issues with their helpers, every
@@ -21,10 +22,15 @@
 # a kind or --label limit does not leave out, since they change the run itself; then the rest, P0
 # to P3, the lower number first. Every P0 is kept, whatever the limit. The issues with a label of
 # lib/issues.py's LEAVE_OUT are left out, and so is an issue another session may be on: an open
-# pull request or a branch on origin is named for it (`fix/47-slug`), unless it is named or was
-# stopped in the middle. An issue someone else holds (ap-claim: another person, or this person on
+# pull request, or a branch on origin whose last commit is not merged, is named for it
+# (`fix/47-slug`), unless it is named or was stopped in the middle. An issue someone else holds (ap-claim: another person, or this person on
 # another computer) is always left out, named or not, and the list says who holds it. The branches are the main checkout's `origin/*` refs, as the last fetch
 # left them.
+#
+# The kind of computer (`computers` of .claude/ap.json, `{"mac": {"only": ["needs-mac"]}}`): an
+# issue with a label of another system is left out, named or not. A computer whose system has labels
+# takes only the issues with one of them, every P0, and what it holds already; with issue numbers
+# or --everything, the others too.
 #
 # One line per issue (`#47 P2 <title> area:app size:S model:opus`, why it comes first, and the issues one
 # helper does with it: up to 3 size:S issues of one area next to each other), then a
@@ -33,8 +39,8 @@
 # holds and no other label keeps out (`in progress, but nobody holds it; last change <date>`), then a
 # "not complete:" line for each list of GitHub that may have been cut (lib/gh-list.sh), then the label
 # limit.
-# Four `gh` calls at once: the open issues, the ones in progress with their comments, the [retro] ones
-# with their comments, the open pull requests; one more for an issue with 100 comments or more
+# Five `gh` calls at once: the open issues, the ones in progress with their comments, the [retro] ones
+# with their comments, the open pull requests, the last commits of the merged ones; one more for an issue with 100 comments or more
 # (lib/gh-comments.sh); and one fetch of the claims from origin. Exit 0: the list; 2: it could not
 # run (gh's words on stderr).
 set -euo pipefail
@@ -47,9 +53,11 @@ source "$LIB/config.sh" # ap_config, ap_python
 source "$LIB/run-dir.sh" # DIR, going_on, remote_branches
 # shellcheck source=plugins/ap/lib/facts.sh
 source "$LIB/facts.sh" # part, gh_part, gh_parts
+# shellcheck source=plugins/ap/lib/computer.sh
+source "$LIB/computer.sh" # computer_facts
 
 usage() {
-  echo "usage: ap-list [--json] [--parallel <N>] [--stop-after <N>] [--stop-in <X>] [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--run <run id>] [<N>...]" >&2
+  echo "usage: ap-list [--json] [--parallel <N>] [--stop-after <N>] [--stop-in <X>] [--label <l>[,<l>...]]... [--not <l>]... [--leave-out <l>]... [--everything] [--run <run id>] [<N>...]" >&2
   exit 2
 }
 args=() run=
@@ -57,7 +65,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --label | --not | --leave-out) [ $# -ge 2 ] && [ -n "$2" ] || usage; args+=("$1" "$2"); shift ;;
     --run) [ $# -ge 2 ] && [ -n "$2" ] || usage; run=$2; shift ;;
-    --json) args+=(--json) ;;
+    --json | --everything) args+=("$1") ;;
     --parallel | --stop-after | --stop-in) [[ ${2:-} =~ ^[0-9]+$ ]] || usage; args+=("$1" "$2"); shift ;;
     *) [[ $1 =~ ^#?[0-9]+$ ]] || usage; args+=("${1#\#}") ;;
   esac
@@ -74,6 +82,7 @@ gh_part issues issue list --repo "$repo" --state open --json number,title,labels
 gh_part in_progress issue list --repo "$repo" --state open --label status:in-progress --json number,updatedAt,comments
 gh_part lookback issue list --repo "$repo" --state open --search "[retro] in:title" --json number,comments
 gh_part prs pr list --repo "$repo" --state open --json number,headRefName
+gh_part merged_heads pr list --repo "$repo" --state merged --json number,headRefName,headRefOid
 gh_parts >"$FACTS"
 if grep -qx '@@ error' "$FACTS"; then
   echo "ap-list: gh could not list $(sed -n '/^@@ error$/{n;p;}' "$FACTS")" >&2
@@ -82,6 +91,7 @@ fi
 # shellcheck source=plugins/ap/lib/claims.sh
 if ! { source "$LIB/claims.sh" && claims_load; }; then echo "ap-list: the claims cannot be read" >&2; exit 2; fi
 { part claims; [ -z "$CLAIMS_NOW" ] || echo "$CLAIMS_NOW"; } >>"$FACTS"
+computer_facts >>"$FACTS" || exit 2
 { part branches; remote_branches; part others; } >>"$FACTS"
 for f in "$DIR"/run-*; do
   [ -f "$f" ] || continue

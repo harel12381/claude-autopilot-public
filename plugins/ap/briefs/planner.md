@@ -56,6 +56,7 @@ its branch is `<type>/<n>-...`, or its text says `Closes #<n>` or `Refs #<n>`, m
    gets the `tracking` label and a comment with the list of its parts (`- [ ] #<part>`). The text
    does not name its parts, or splitting it means choosing what the product does: do not split.
    Treat it as an unclear goal (point 4).
+   <COMPUTERS>
 4. **Unclear.** No "When is it done", or one that cannot be checked. When the goal is clear from
    the issue's own words, add a `**When is it done**` part at the end of its body
    (`gh issue edit <n> --body-file <file>`, the old body kept as it is), with a line
@@ -90,7 +91,8 @@ simple English. Its first line is `**Planner**`, its second `Started: <the time 
 <LIST>.`, just so: a later planner of this run reads only what changed since then. Then these parts
 (skip an empty one): **Labels
 added** (`#<n>: type:bug, size:S`), **Duplicates closed**, **Maybe duplicates (left open)**,
-**Split**, **"When is it done" added**, **Sent to <OWNER>**, **Needs another issue first** (each
+**Split**, **Parts for one kind of computer** (`#<n>: its part for a mac is #<m>`, or `#<n>: the
+label only`), **"When is it done" added**, **Sent to <OWNER>**, **Needs another issue first** (each
 pair, new or already written: `#615 needs #610`; and the needs that are over: `#657 needed #532,
 now closed`), **Files**. One line per issue, with its number and a few words. When nothing needed a
 change, say so in one line after the second line; the parts that are not empty still follow.

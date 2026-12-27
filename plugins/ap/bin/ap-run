@@ -65,7 +65,9 @@
 # issue-<s> (the issue open in ap-<s>, from `hold` until `free`: ap-check's log reads it, to tell
 # a check that ran while the same slot had another issue open), leftover-<s> (the folder an end
 # could not delete all of), stop-<id> (its stop-in time), session-<id> (the Claude session that
-# leads it, from `start`, `alive` or `hold`), limit-<id> (who waits for the end of a usage limit)
+# leads it, from `start`, `alive` or `hold`), queued-<id> (it has queued claims, `ap-claim
+# queue`: `alive` and `hold` renew them, `end` gives back what never started),
+# limit-<id> (who waits for the end of a usage limit)
 # and wakes-<id> (how often that woke the manager since its last `alive` or `hold`): the three are
 # for ap-limit-hook, which wakes that session. `end` leaves session-<id>, since the manager's
 # closing steps come after it. `hold` and `end` take a lock there, so a slot is never taken over
@@ -154,6 +156,11 @@ cleanup() { # the other runs (words), then the hook's arguments: the hook's exit
   fi
   hook_run "$cmd" "$MAIN" "${args[@]}"
 }
+renew_queue() { # run id: its queued claims on origin stay while it goes on (lib/claims.sh); once an
+  # hour is enough, and a failure stops nothing
+  [ -n "$(find "$(queued_file "$1")" -mmin +60 2>/dev/null)" ] || return 0
+  if ap-claim renew --run "$1" >&2; then touch "$(queued_file "$1")"; fi
+}
 slot_name() { [[ $1 =~ ^[0-9]+[b-z]?$ ]]; } # a slot: 2, or 2b for its queue's next worktree
 others_words() { others "$1" | paste -sd' ' -; } # run id: the other runs, on one line
 
@@ -175,7 +182,8 @@ case "${1:-}" in
   alive)
     [ $# = 2 ] || usage
     alive "$2"
-    manager_here "$2" ;;
+    manager_here "$2"
+    renew_queue "$2" ;;
   hold)
     [ $# = 3 ] || [ $# = 4 ] || usage
     run=$2 s=$3 issue=${4:-}
@@ -183,6 +191,7 @@ case "${1:-}" in
     case $issue in *[!0-9]*) usage ;; esac
     alive "$run"
     manager_here "$run"
+    renew_queue "$run"
     locked "hold $run $s"
     # A folder that an `end` could not delete (see the top): it goes now, or no helper starts here.
     wt=$MAIN/.claude/worktrees/ap-$s mark=$DIR/leftover-$s
@@ -228,6 +237,11 @@ case "${1:-}" in
   end)
     [ $# = 2 ] || usage
     run=$2
+    # The issues of its numbers that no helper started on: free again for every computer.
+    if [ -f "$(queued_file "$run")" ]; then
+      ap-claim release --queued --run "$run" ||
+        echo "ap-run: the issues that did not start could not be given back: their claims run out by themselves in 12 hours" >&2
+    fi
     locked "end $run"
     rest=$(others_words "$run")
     stop_previews "$run" "$rest"

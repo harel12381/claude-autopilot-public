@@ -7,7 +7,7 @@
 # (for /ap:plan): plan(). Exit codes as config.sh's reader: 10 a list, 12 an error (said on stdout).
 #
 #   python -I -c "<issues.py><this file>" [--label L]... [--not L]... [--leave-out L]... [--json]
-#     [--parallel N] [--stop-after N] [--stop-in X] [N...]
+#     [--everything] [--parallel N] [--stop-after N] [--stop-in X] [N...]
 
 VALUE_FLAGS = ("--label", "--not", "--leave-out", "--parallel", "--stop-after", "--stop-in")
 GROUP_MAX = 3
@@ -160,10 +160,10 @@ def main():
             skip = False
         elif a in VALUE_FLAGS:
             skip = True
-        elif a != "--json":
+        elif a not in ("--json", "--everything"):
             numbers.append(int(a))
     facts = read_facts()
-    taken, left, quiet = run_list(facts, limit, leave_out, numbers)
+    taken, left, quiet = run_list(facts, limit, leave_out, numbers, "--everything" in args)
     cut = cut_text(facts)
     if "--json" in args:
         result = json.dumps(plan(taken, left, quiet, cut, limit, opts), ensure_ascii=False, indent=1)

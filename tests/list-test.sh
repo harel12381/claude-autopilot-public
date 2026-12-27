@@ -19,6 +19,11 @@
 #   - an issue someone else holds (ap-claim; the same person on another computer too) is left
 #     out and said, named or stopped too; one held on this computer is taken; claims that cannot
 #     be read stop the list (exit 2);
+#   - a branch whose last commit is the head of a merged pull request leaves no issue out; one with a
+#     commit after it does;
+#   - `computers`: an issue that needs another kind of computer is left out, named or not; a computer
+#     of a kind with labels takes only its own issues, every P0 and what it holds, unless the issues
+#     are named or with --everything; a wrong setting: exit 2, and it says which;
 #   - an issue with more than 100 comments: the last one counts, and a **Decided** after the 100th;
 #   - a list that gh cannot give, or an issue it cannot read again: exit 2, with gh's words;
 #   - many open issues: all of them are read, also the oldest; each list that is longer than gh
@@ -45,6 +50,7 @@ echo "\$*" >>"$T/gh-calls"
 case "\$*" in
   *"--label status:in-progress"*) f=in_progress ;;
   *"[retro] in:title"*) f=lookback ;;
+  "pr list"*"--state merged"*) f=merged_heads ;;
   "pr list"*) f=prs ;;
   "issue view "*) f=view ;;
   "issue list"*) f=issues ;;
@@ -128,7 +134,7 @@ says all "#20 P2 [retro] Lessons from the run of one day area:tooling (approved 
 says all "#6 P3 Big app bug area:app size:L"
 FORGOTTEN="left out: #18 (in progress, but nobody holds it; last change 2026-12-03)"
 nobody all "$FORGOTTEN"
-[ "$(wc -l <"$T/gh-calls")" -eq 4 ] || fail "all: not one gh call per list: $(cat "$T/gh-calls")"
+[ "$(wc -l <"$T/gh-calls")" -eq 5 ] || fail "all: not one gh call per list: $(cat "$T/gh-calls")"
 grep -q -- "--repo o/n" "$T/gh-calls" || fail "all: gh is not asked about the repo of ap.json: $(cat "$T/gh-calls")"
 takes leave --leave-out area:map -- 12 13 20 2 8 1 7 22 6
 
@@ -221,6 +227,70 @@ list word nothing
 FAKE_GH_FAIL=lookback list nogh
 [ "$(cat "$T/nogh.rc")" = 2 ] && grep -q "HTTP 502" "$T/nogh.err" ||
   fail "gh failed: exit $(cat "$T/nogh.rc"): $(cat "$T/nogh.err")"
+
+# The kind of computer: needs-mac (30, 31, 32) is for a mac; the rest is for the others.
+cp "$T/gh/issues.json" "$T/issues.before"; cp "$T/gh/in_progress.json" "$T/progress.before"
+cp "$T/gh/lookback.json" "$T/lookback.before"
+{
+  echo "["
+  issue 30 'iPhone screen' P1 area:app needs-mac; echo ","
+  issue 31 'iPhone build is red' P0 area:app needs-mac; echo ","
+  issue 32 'iPhone, later' P1 needs-mac status:later; echo ","
+  issue 33 'Main is red' P0 area:engine; echo ","
+  issue 34 'Engine work' P1 area:engine; echo ","
+  issue 35 'Held here' P2 area:engine; echo ","
+  issue 36 '[retro] Lessons' P2 area:tooling; echo ","
+  issue 37 'Merged once' P2 area:map; echo ","
+  issue 38 'Merged, then more' P2 area:map
+  echo "]"
+} >"$T/gh/issues.json"
+echo '[]' >"$T/gh/in_progress.json"; echo '[]' >"$T/gh/prs.json"
+echo '[{"number":36,"comments":[{"body":"**Decided** (Dana)"}]}]' >"$T/gh/lookback.json"
+(cd "$M" && ap-claim take 35 >/dev/null 2>&1) || fail "computers: #35 cannot be claimed"
+AP_SYSTEM=mac takes no-setting -- 36 31 33 30 34 35 37 38
+write_config "$M" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main", "computers": { "mac": { "only": ["needs-mac"], "paths": ["ios"] } } }'
+AP_SYSTEM=linux takes on-linux -- 36 33 34 35 37 38
+AP_SYSTEM=MINGW64_NT-10.0 takes on-windows -- 36 33 34 35 37 38
+AP_SYSTEM=Darwin takes on-mac -- 31 33 30 35
+AP_SYSTEM=mac takes mac-everything --everything -- 36 31 33 30 34 35 37 38
+AP_SYSTEM=mac takes mac-limit --not area:app -- 31 33 35
+AP_SYSTEM=mac takes mac-named 34 30 -- 34 30
+AP_SYSTEM=linux takes linux-named 34 30 -- 34
+says linux-named "left out: #30 (needs a mac computer, this one is linux)"
+AP_SYSTEM=linux takes linux-everything --everything -- 36 33 34 35 37 38
+AP_SYSTEM=mac list mac-json --json
+grep -q '"why": "any computer can do it, and a mac takes only needs-mac"' "$T/mac-json.out" || fail "mac-json: no why for #34: $(cat "$T/mac-json.out")"
+write_config "$M" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main", "computers": { "macos": { "only": ["needs-mac"] } } }'
+list bad-computers
+[ "$(cat "$T/bad-computers.rc")" = 2 ] && grep -q "computers takes mac, linux or windows" "$T/bad-computers.err" ||
+  fail "a wrong computers: exit $(cat "$T/bad-computers.rc"): $(cat "$T/bad-computers.err")"
+write_config "$M" '{ "repo": "o/n", "owner": "Dana", "main_branch": "main" }'
+
+# A branch that is merged leaves nothing out; one with work after the merge does.
+merged_at=$(g -C "$M" rev-parse HEAD)
+g -C "$M" update-ref refs/remotes/origin/fix/37-map "$merged_at"
+g -C "$M" update-ref refs/remotes/origin/fix/38-map "$(g -C "$M" commit-tree -p HEAD -m more 'HEAD^{tree}')"
+rm -f "$T/gh/merged_heads.json"
+takes branches-open -- 36 31 33 30 34 35
+says branches-open "left out: #37 (branch fix/37-map)"
+printf '[{"number":70,"headRefName":"fix/37-map","headRefOid":"%s"},{"number":71,"headRefName":"fix/38-map","headRefOid":"%s"}]\n' \
+  "$merged_at" "$merged_at" >"$T/gh/merged_heads.json"
+takes branches-merged -- 36 31 33 30 34 35 37
+says branches-merged "left out: #38 (branch fix/38-map)"
+rm "$T/gh/merged_heads.json"
+for b in 37-map 38-map; do g -C "$M" update-ref -d "refs/remotes/origin/fix/$b"; done
+# The queue of another run that goes on here is that run's; this run's own is not.
+(cd "$M" && ap-claim queue --run other 37 >/dev/null 2>&1) || fail "queued: #37 cannot be queued"
+: >"$M/.git/ap-autopilot/run-other"
+takes queued-by-other --run me 34 37 -- 34
+says queued-by-other "left out: #37 (held by tester on test-pc since"
+says queued-by-other "waiting in its run"
+takes queued-by-me --run other 34 37 -- 34 37
+rm "$M/.git/ap-autopilot/run-other"
+(cd "$M" && ap-claim release 37 >/dev/null 2>&1) || fail "queued: #37 cannot be released"
+(cd "$M" && ap-claim release 35 >/dev/null 2>&1) || fail "computers: #35 cannot be released"
+mv "$T/issues.before" "$T/gh/issues.json"; mv "$T/progress.before" "$T/gh/in_progress.json"
+mv "$T/lookback.before" "$T/gh/lookback.json"
 
 # More open issues than gh_list asks for: the list says that it was cut.
 long_list 5001 >"$T/gh/issues.json"

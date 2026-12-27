@@ -1,7 +1,7 @@
 ---
 name: run
 description: Away mode - the owner is away or busy; work through the issues that do not need them, one fresh helper agent per issue, from the branch to the merged pull request
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ap-git-sync:*), Bash(ap-run:*), Bash(ap-list:*), Bash(ap-claim:*), Bash(ap-brief:*), Bash(ap-notify:*), Bash(ap-config:*), Bash(ap-check-branch:*), Bash(ap-check:*), Bash(ap-batch:*), Bash(ap-deploy:*), Bash(ap-background:*), Bash(ap-qa:*), Bash(ap-bug-reports:*), Read, Write, Agent, SendMessage, TaskStop
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ap-git-sync:*), Bash(ap-run:*), Bash(ap-list:*), Bash(ap-wait-list:*), Bash(ap-claim:*), Bash(ap-brief:*), Bash(ap-notify:*), Bash(ap-config:*), Bash(ap-check-branch:*), Bash(ap-check:*), Bash(ap-batch:*), Bash(ap-deploy:*), Bash(ap-background:*), Bash(ap-qa:*), Bash(ap-bug-reports:*), Read, Write, Agent, SendMessage, TaskStop
 ---
 
 # /ap:run
@@ -37,6 +37,7 @@ whole run:
 | `hooks.preflight` | Used through `ap-run preflight` (section 1): is this computer ready for the check and a run. Missing: the check on main finds what is missing. |
 | `hooks.notify` | Used through `ap-notify`. Missing: `ap-notify` only prints the message. |
 | `hooks.check_setup` | Used through `ap-check-branch` (section 4c): what a fresh checkout needs before the check. Missing: the check runs alone. |
+| `computers` | Which kind of computer some issues need (`{"mac": {"only": ["needs-mac"]}}`): `ap-list` leaves them out on every other kind, and a run on that kind takes only them (section 2, "The kind of computer"). Missing: every computer takes every issue. |
 | `briefs.helper`, `briefs.reviewer`, `briefs.manager` | The project's own part of each brief. |
 | `parts.bug_reports`, `parts.qa` | `true`: the users' reports before the planner (section 3a), a QA sweep after a deploy (section 4). |
 
@@ -116,9 +117,10 @@ Give `--note` only when the owner gave a limit that changes how the issue is don
   left in the middle come first, by themselves (step 2).
 - **Issue numbers** (`/ap:run 47 58`) -> only those, in that order. A named issue is taken even
   when it has `status:in-progress` (this is how a run that was cut off is picked up), but never
-  while someone else holds it (`ap-claim`): `ap-list` leaves it out and says who.
+  while someone else holds it (`ap-claim`): `ap-list` leaves it out and says who. All of them are
+  this run's from its start: step 1, "Issue numbers are claimed at once".
 - **`take`** with issue numbers (`/ap:run 47 take`) -> the owner wants these now, whoever holds
-  them: `ap-claim take --force --run <run id> <N>...` before `ap-list` (it writes on each issue
+  them: `ap-claim queue --force --run <run id> <N>...` right after `ap-run start` (it writes on each issue
   who took it from whom; the old holder's agent stops at its next push). Only when the owner
   wrote `take`, never on your own.
 - **A label limit** (step 2): the run takes only some labels. Each of these is one part of it,
@@ -132,6 +134,9 @@ Give `--note` only when the owner gave a limit that changes how the issue is don
 
   So `/ap:bugs only area:app not size:L` takes the bugs of `area:app` that are not `size:L`:
   `--label type:bug --label area:app --not size:L`.
+- **`everything`** (`/ap:run everything`) -> `--everything`: a computer that takes only the issues
+  that need it (section 2, "The kind of computer") takes the others too. For when no other
+  computer runs. Only when the owner wrote it.
 - **A stop** (`stop-in <X>`, `stop-after <N>`) -> as "Stopping a run" below, from the start.
 - **Other words** (`/ap:run only small ones`) -> a limit from the owner on the empty mode. Follow
   it and write it in the run issue. A limit that names labels is a label limit (above).
@@ -163,6 +168,9 @@ one of two ways:
 
 The same words in the arguments of `/ap:run` (`/ap:run stop-in 90`, `/ap:run X2 stop-after 3`)
 set the stop from the start. `/ap:run stop after 3` and other words with the same meaning do too.
+
+When no new helper will start (both ways, and once the N of `STOP AFTER` have started), give the
+issues that wait back, so another computer can take them: `ap-claim release --queued --run <run id>`.
 
 Start every helper **in the background** (as "The briefs" says), so that you are free and get
 the owner's message at once, even while a helper works.
@@ -222,6 +230,18 @@ The manager never runs the project's cleanup hook itself: it uses `ap-run cleanu
 While another run goes on (a run that went on after a `STOP`), that adds `--older-than 90`, so the
 other run's test runs stay. With no `hooks.cleanup`, it does nothing and exits 0.
 
+- **Issue numbers are claimed at once.** With issue numbers in the arguments, before anything slow
+  (the check on main can take an hour): run the `ap-list` command of step 2, then
+  `ap-claim queue --run <run id> <the numbers it lists>`. So no run on another computer takes an
+  issue that still waits for its turn here. Exit 1: someone was faster with some of them; it says
+  which, and the others are yours. Write its lines on the run issue, and go on.
+  - The helper that starts on an issue makes the claim its own. After that, it is as every claim.
+  - A helper reports `needs #M` (it gave its claim back), or the planner splits a named issue: queue
+    the issue, or its new parts, again.
+  - The ones that never started are given back: by `ap-run end`, and by you as soon as a stop says
+    that no new helper starts ("Stopping a run"). When the run dies without its end, their claims run
+    out 12 hours after its last sign of life (`ap-run alive`, `hold`), and any computer may take them.
+  - Without issue numbers, nothing is queued: each helper claims its issue when it starts.
 - **Is the disk low?** The cleanup exits 3 when less than 5 GB stay free (the project's cleanup
   decides how it counts). Do not start a helper: a full disk stops every build and deploy.
 - **Space only the owner can give back.** When the cleanup prints a line that starts with
@@ -288,7 +308,7 @@ on when the owner writes, or with `/ap:run` later.
 ## 2. The list
 
 ```bash
-ap-list --run <run id> [the label limit] [the issue numbers]
+ap-list --run <run id> [--everything] [the label limit] [the issue numbers]
 ```
 
 `ap-list` is the one place the list is built (`/ap:status` shows the same list, with the same
@@ -326,6 +346,19 @@ approved look-back issue; a `--not` that names one of its labels does. It holds 
 run: for named issues (`ap-list` says which one it leaves out: write that line on the run issue),
 for the bugs the run files, and for the planner's list. Write it in the run issue, as `ap-list`'s
 last line says it.
+
+**The kind of computer** (`computers` of `.claude/ap.json`). Some work can be done on one kind of
+computer only (an iPhone app is built on a Mac), and its issues have a label for it. `ap-list` knows
+which computer this is, so the owner writes the same `/ap:run` on each one:
+- On another kind of computer, it leaves those issues out, also a named one (`left out: #N (needs a
+  mac computer, this one is linux)`).
+- On that kind, the run takes **only** those issues, every `P0`, and what this computer holds
+  already. The rest is for the other computers, so nothing waits for this one. Issue numbers and
+  `everything` take the others too.
+
+Write it on the run issue in one line (`This is a mac: it takes only needs-mac.`). An issue with
+work for both kinds is split by the planner (section 3b). When this run's list is empty, it may
+wait for the other computers' runs: section 5.
 
 Do not read the bodies. The planner reads them once at the start (section 3b), and each helper
 reads its own issue and decides whether an agent can do it.
@@ -536,7 +569,8 @@ below). They must never get in each other's way, so:
   Tell the helper these rules in the message that starts it.
 - A `P0` issue (main red, a failed deploy) comes first: start no new helper until it is merged.
   The helpers that run go on working, but get no merge turn until then.
-- A helper reported `needs #M`: that issue waits until #M is merged.
+- A helper reported `needs #M`: that issue waits until #M is merged (a named one: queue its claim
+  again, step 1).
 - A helper reported `held #<N>`: someone else holds the issue (another computer took it first, or
   took it from this run on purpose). Not a failure: write one line on the run issue, leave the
   issue alone for the rest of the run, and go on with the next one.
@@ -755,13 +789,34 @@ once, and then merged into main. Their helpers do not run the merge turn's check
 
 ## 5. When to stop
 
-- The list is empty.
+- The list is empty, also after one more look (below).
 - The owner's limit is reached, or one of the owner's stops says so ("Stopping a run").
 - Three helpers in a row report `failed`. Something shared is broken; more helpers will only burn
   the budget. Write what the three have in common on the run issue.
 - Main is red and the helper that was sent to fix it failed.
 - `ap-run cleanup <run id> --min-free-gb 5` still exits 3 with no helper running and the previews
   stopped (step 1, "Exit 3 while no helper runs").
+
+**One more look, when the list is empty** or every issue left waits for another one (`needs #M`),
+and no helper runs. Not with issue numbers in the arguments, and not after a stop.
+1. Run `ap-list` again, with the same options. An issue that this run is not done with yet can start
+   (a helper opened it, another computer's run did, or the one it needs is merged): go on with it.
+   Done with: it ended in this run (`failed`, `needs-owner`, `nothing-to-do`, `held #<N>`), though
+   it is still open.
+2. Nothing, and `computers` says that this kind of computer takes only some issues: the other
+   computers' runs still make work for it. Wait for them, in the background (`run_in_background:
+   true`, `timeout: 7200000`):
+   ```bash
+   ap-wait-list <RUN> --skip "<the issues this run is done with>" --needs <N>:<M> -- --run <run id> [the same options]
+   ```
+   (one `--needs` for each issue of the list that waits for another one). Write one line on the run
+   issue when the wait starts: `Waiting for the runs of the other computers.` Its first line:
+   - `list`: the list as `ap-list` prints it. Do `ap-run alive <run id>`, pull main, and go on with it.
+   - `again`: `ap-run alive <run id>`, and run it again, the same way.
+   - `over`: no other run goes on. Stop (step 6).
+   Exit 2: write its words on the run issue, and stop (step 6).
+   A stop from the owner ends the wait too (`TaskStop`). No helper runs meanwhile, so it costs nothing.
+3. Else: stop (step 6).
 
 Never stop to ask the owner something. A question for the owner goes on its issue with
 `status:waiting-for-owner`, and the run goes on with the next issue.

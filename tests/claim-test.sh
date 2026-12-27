@@ -13,6 +13,11 @@
 #   - ap-git-sync push refuses a branch whose issue someone else holds, and pushes when it is yours
 #     or nobody's;
 #   - a claim never runs out: a week-old claim still stops take;
+#   - queue: claims each free number for a run, says who holds the others (exit 1); take makes such a
+#     claim a plain one; release --queued gives back only what never started; one whose run was not
+#     seen for 12 hours counts no more, and anyone may take it; renew keeps it; the queue of another
+#     run that goes on on this computer is left alone, the one of a run that is over is not;
+#   - many computers queue the same numbers at once: each number has one holder;
 #   - a push that fails for another reason is exit 2, never "held";
 #   - the computer's name is kept the first time, and read from there after.
 #
@@ -151,6 +156,67 @@ echo renamed-pc >"$T/c/.git/ap-autopilot/claim-computer"
 expect "a renamed computer is another" 1 "held by lee on $first" env -u AP_CLAIM_COMPUTER AP_CLAIM_USER=lee bash -c "cd '$T/c' && ap-claim check 71"
 echo "$first" >"$T/c/.git/ap-autopilot/claim-computer"
 expect "the kept name holds it" 0 "#71: yours" env -u AP_CLAIM_COMPUTER AP_CLAIM_USER=lee bash -c "cd '$T/c' && ap-claim check 71"
+
+# queue: the numbers of a run, claimed at its start
+state="$T/a/.git/ap-autopilot"
+queued() { g -C "$T/origin.git" cat-file commit "refs/ap-claims/$1" 2>/dev/null | sed -n 's/^queued: //p'; }
+age() { # issue, hours: sets its queued claim's sign of life that many hours back, on origin
+  local body sha
+  body=$(g -C "$T/origin.git" cat-file commit "refs/ap-claims/$1" | sed '1,/^$/d; /^queued: /d')
+  sha=$(g -C "$T/origin.git" commit-tree "$(g -C "$T/origin.git" mktree </dev/null)" \
+    -m "$body"$'\n'"queued: $(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((EPOCHSECONDS - $2 * 3600)))")
+  g -C "$T/origin.git" update-ref "refs/ap-claims/$1" "$sha"
+}
+as b sam pc2 take 82 >/dev/null || fail "no claim on #82"
+expect "queue, one is held" 1 "#82: held by sam on pc2" as a dana pc queue --run q1 81 82 83 84
+[ -n "$(queued 81)" ] && [ -n "$(queued 83)" ] && [ -z "$(queued 82)" ] || fail "queue did not take each free one: $(on_origin)"
+[ -f "$state/queued-q1" ] || fail "queue leaves no mark for ap-run"
+expect "a queued issue is held" 1 "#83: held by dana on pc since" as b sam pc2 take 83
+expect "and says that it waits" 0 "waiting in its run" as b sam pc2 list
+expect "a push to a queued issue" 1 "#83 is held by dana" env AP_CLAIM_USER=sam AP_CLAIM_COMPUTER=pc2 bash -c "cd '$T/b' && git switch -q -c fix/83-x && ap-git-sync push"
+expect "take, by the helper" 0 "#81: yours" as a dana pc take --run q1 81
+[ -z "$(queued 81)" ] || fail "take left #81 queued"
+expect "queue again" 0 "#83: already yours" as a dana pc queue --run q1 81 83
+[ -z "$(queued 81)" ] || fail "queue made a claim of a helper a queued one"
+# Another run on the same computer: held while the first goes on, free for it once that is over.
+mkdir -p "$state" && : >"$state/run-q1"
+expect "another run here" 1 "#83: held by dana on pc" as a dana pc queue --run q2 83
+expect "another run here, take" 1 "#83: held by dana on pc" as a dana pc take --run q2 83
+rm "$state/run-q1"
+expect "the run is over" 0 "#83: yours (dana on pc), waiting in the run q2" as a dana pc queue --run q2 83
+# release --queued: only that run's, and only what never started
+expect "release --queued" 0 "#84: released" as a dana pc release --queued --run q1
+[[ "$(on_origin)" == *"/81 "*"/82 "*"/83"* && "$(on_origin)" != *"/84"* ]] || fail "release --queued left: $(on_origin)"
+expect "release --queued, nothing left" 0 "" as a dana pc release --queued --run q1
+# A run that died: 11 hours are not enough, 13 are; renew keeps it as long as nobody took it.
+age 83 11
+expect "a run not seen for 11 hours" 1 "#83: held by dana" as b sam pc2 take 83
+age 83 13
+expect "a run not seen for 13 hours, back in time" 0 "" as a dana pc renew --run q2
+expect "renewed" 1 "#83: held by dana" as b sam pc2 take 83
+since=$(as a dana pc list --tsv | awk -F'\t' '$1 == 83 { print $5, $8 }')
+age 83 13
+grep -q '#83:' <<<"$(as b sam pc2 list)" && fail "a queued claim that ran out is listed"
+expect "it ran out: free for others" 0 "#83: yours (sam on pc2)" as b sam pc2 take 83
+expect "renew takes nothing back" 0 "" as a dana pc renew --run q2
+expect "it stays the other's" 0 "#83: yours" as b sam pc2 check 83
+[ -n "$since" ] || fail "no queued claim in --tsv"
+as a dana pc queue --run q3 85 >/dev/null || fail "no queued claim on #85"
+age 85 13
+expect "prune says so" 0 "#85: its run was not seen since" env AP_CLAIM_USER=sam AP_CLAIM_COMPUTER=pc2 bash -c "cd '$T/b' && ap-claim prune"
+[[ "$(on_origin)" != *"/85"* ]] || fail "prune left #85"
+expect "queue --force" 0 "#82: yours (dana on pc), waiting" as a dana pc queue --force --run q3 82
+grep -q "issue comment 82 .*from sam on pc2" "$T/gh-calls" || fail "queue --force wrote no comment"
+# Six computers queue the same numbers at once: each number has exactly one holder.
+for i in 1 2 3 4 5 6; do
+  (cd "$T/r$i" && AP_CLAIM_USER="u$i" AP_CLAIM_COMPUTER="m$i" ap-claim queue --run "r$i" 91 92 93 >"$T/queue-$i" 2>&1) &
+done
+wait
+for n in 91 92 93; do
+  [ "$(grep -l "^#$n: yours" "$T"/queue-* | wc -l | tr -d ' ')" = 1 ] || fail "#$n: not one holder: $(cat "$T"/queue-*)"
+done
+expect "queue with no run" 2 "usage" as a dana pc queue 95
+expect "release --queued with no run" 2 "usage" as a dana pc release --queued
 
 # usage
 expect "no numbers" 2 "usage" as a dana pc take

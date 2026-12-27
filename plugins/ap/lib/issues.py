@@ -1,7 +1,7 @@
 # What ap-list and ap-status share about the open issues: how the facts are read, the labels a
 # run leaves out, the label limit, which issues a stop left in the middle and which look-back
-# issues the owner approved, who holds which issue (the claims of ap-claim), and the run's list
-# itself (run_list). Only functions and names: the
+# issues the owner approved, who holds which issue (the claims of ap-claim), which issues need
+# another kind of computer (`computers`), and the run's list itself (run_list). Only functions and names: the
 # script's own file is added after this one (`python -I -c "<this file><its file>"`).
 import json
 import re
@@ -142,14 +142,26 @@ def hold_why(names, leave_out):
     return None
 
 
+def open_branches(facts):
+    """The branches on origin that may hold work: all but the ones whose last commit is the head of
+    a merged pull request. The part "branches" has a branch per line, its last commit after a tab."""
+    merged = {(p.get("headRefName"), p.get("headRefOid")) for p in json_part(facts, "merged_heads", [])}
+    out = []
+    for line in one(facts, "branches").splitlines():
+        name, _, commit = line.strip().partition("\t")
+        if name and (name, commit) not in merged:
+            out.append(name)
+    return out
+
+
 def taken_elsewhere(facts):
     """{issue: why}: the issues another session may be on, an open pull request ("open PR #M") or
-    a branch on origin ("branch <name>") named for them."""
+    a branch on origin that is not merged ("branch <name>") named for them."""
     out = {}
-    for line in one(facts, "branches").splitlines():
-        n = branch_issue(line.strip())
+    for branch in open_branches(facts):
+        n = branch_issue(branch)
         if n is not None:
-            out.setdefault(n, "branch " + line.strip())
+            out.setdefault(n, "branch " + branch)
     for p in json_part(facts, "prs", []):
         n = branch_issue(p.get("headRefName"))
         if n is not None:
@@ -159,31 +171,71 @@ def taken_elsewhere(facts):
 
 def claims(facts):
     """{issue: claim}: the claims of ap-claim list --tsv, each {"user", "computer", "since",
-    "run", "mine"}."""
+    "run", "mine", "queued"} (queued: it waits for its turn in that run)."""
     out = {}
     for line in one(facts, "claims").splitlines():
         f = line.split("\t")
         if len(f) >= 7 and f[0].isdigit():
-            out[int(f[0])] = {"user": f[2], "computer": f[3], "since": f[4], "run": f[5], "mine": f[6] == "1"}
+            out[int(f[0])] = {"user": f[2], "computer": f[3], "since": f[4], "run": f[5], "mine": f[6] == "1",
+                              "queued": len(f) >= 8 and f[7] != ""}
     return out
 
 
 def claim_who(c):
-    """"dana on dana-pc since 2026-12-11 10:00 UTC"."""
+    """"dana on dana-pc since 2026-12-11 10:00 UTC", and ", waiting in its run" for a queued one."""
     since = c["since"].replace("T", " ")[:16]
-    return "%s on %s since %s UTC" % (c["user"], c["computer"], since)
+    return "%s on %s since %s UTC%s" % (c["user"], c["computer"], since, ", waiting in its run" if c["queued"] else "")
 
 
 def held_elsewhere(facts):
-    """{issue: why}: the issues someone else holds (another person, or this one on another computer)."""
-    return {n: "held by " + claim_who(c) for n, c in claims(facts).items() if not c["mine"]}
+    """{issue: why}: the issues someone else holds (another person, or this one on another computer),
+    and the ones that wait in another run that goes on on this computer."""
+    others = one(facts, "others").split()
+    return {n: "held by " + claim_who(c) for n, c in claims(facts).items()
+            if not c["mine"] or (c["queued"] and c["run"] in others)}
 
 
-def run_list(facts, limit, leave_out, numbers):
+def computers(facts):
+    """(this computer's system, {system: its labels}) from the setting `computers`: the issues with
+    one of these labels need a computer of that system, and a run there takes only those."""
+    out = {}
+    setting = json_part(facts, "computers", {})
+    if not isinstance(setting, dict):
+        raise ValueError(".claude/ap.json: computers must be an object")
+    for system, conf in setting.items():
+        only = conf.get("only") if isinstance(conf, dict) else None
+        if system not in ("mac", "linux", "windows") or not isinstance(only, list) or not only or \
+                not all(isinstance(x, str) and x for x in only):
+            raise ValueError('.claude/ap.json: computers takes mac, linux or windows, each with '
+                             '"only": [labels] (see %r)' % system)
+        out[system] = only
+    return one(facts, "computer").strip(), out
+
+
+def needs_other(issue, system, by_system):
+    """Why this computer cannot do the issue ("needs a mac"), or None when it can."""
+    names = labels(issue)
+    if any(x in names for x in by_system.get(system, [])):
+        return None
+    other = [s for s, only in by_system.items() if s != system and any(x in names for x in only)]
+    return "needs a %s computer, this one is %s" % (" or ".join(other), system) if other else None
+
+
+def left_to_others(issue, system, by_system):
+    """Why a run on this computer leaves the issue to the others, or None: a computer with labels of
+    its own takes only the issues with one of them, and every P0."""
+    only = by_system.get(system, [])
+    if not only or priority(issue) == "P0" or any(x in labels(issue) for x in only):
+        return None
+    return "any computer can do it, and a %s takes only %s" % (system, " or ".join(only))
+
+
+def run_list(facts, limit, leave_out, numbers, everything=False):
     """The run's list, in the one place it is built (ap-list prints it, /ap:plan and /ap:status
     show it). (taken, left, quiet): the issues the run takes in order, each with its mark; the
-    ones left out that the list says, as (number, issue or None, why); and the ones a label or the
-    label limit leaves out, which only the plan names, as (number, issue, why)."""
+    ones left out that the list says, as (number, issue or None, why); and the ones a label, the
+    label limit or the kind of computer leaves out, which only the plan names, as (number, issue,
+    why). `everything`: a computer with labels of its own takes the other issues too."""
     issues = {i["number"]: i for i in json_part(facts, "issues", [])}
     in_progress = {i["number"]: i for i in json_part(facts, "in_progress", [])}
     stopped = stopped_numbers(in_progress.values())
@@ -191,6 +243,7 @@ def run_list(facts, limit, leave_out, numbers):
     elsewhere = taken_elsewhere(facts)
     claimed, held = claims(facts), held_elsewhere(facts)
     others = " ".join(one(facts, "others").split())
+    system, by_system = computers(facts)
     taken, left, quiet = [], [], []
 
     if numbers:  # only those, in that order: a named issue is taken even when it is in progress,
@@ -202,6 +255,8 @@ def run_list(facts, limit, leave_out, numbers):
                 left.append((n, None, gone))
             elif n in held:
                 left.append((n, issue, held[n] + " (take it on purpose: ap-claim take --force %d)" % n))
+            elif needs_other(issue, system, by_system):
+                left.append((n, issue, needs_other(issue, system, by_system)))
             elif not keeps(issue, limit):
                 left.append((n, issue, "not in the label limit"))
             else:
@@ -213,6 +268,11 @@ def run_list(facts, limit, leave_out, numbers):
         n, names = issue["number"], labels(issue)
         # In progress is looked at after the other labels: whoever works on it, they keep it out.
         why = hold_why([x for x in names if x != "status:in-progress"], leave_out)
+        if why is None:
+            why = needs_other(issue, system, by_system)
+        # An issue that this computer holds stays with it: no other computer takes it.
+        if why is None and not everything and not claimed.get(n, {}).get("mine"):
+            why = left_to_others(issue, system, by_system)
         if why is not None:
             if why:
                 quiet.append((n, issue, why))

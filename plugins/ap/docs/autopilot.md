@@ -156,7 +156,7 @@ the helpers out of each other's way:
   GitHub login), the computer and the time. Origin makes or changes a ref in one step, so when two
   computers claim the same issue at the same moment, exactly one wins; the other agent takes the
   next issue. Nobody ever waits for a claim, so no two agents can wait for each other.
-- **A claim never runs out.** The owner may stop on an issue for days (a usage limit, a busy
+- **The claim of an issue that somebody started never runs out.** The owner may stop on an issue for days (a usage limit, a busy
   week), and a run on another computer must not take it from them. A claim ends only when its
   holder gives it back (`ap-claim release`), when the issue is closed (`ap-claim prune`, at the
   start of each run), or when someone takes it on purpose: `/ap:run <N> take`
@@ -164,9 +164,27 @@ the helpers out of each other's way:
   agent then stops: `ap-git-sync push` refuses a branch whose issue someone else holds, and the
   helper checks its claim before the merge. An old claim is never taken by itself: `/ap:status`
   shows every claim 7 days old or more, and `/ap:waiting` asks the owner about each one.
+- **The issue numbers of a run are claimed at its start** (`ap-claim queue`). Two people split the
+  work by numbers, and each run starts on its last number hours later: until then the number looked
+  free on the other computer. Such a queued claim is the one kind that runs out, because nobody works
+  on the issue yet, so nothing is lost: the end of the run, or a stop, gives back what never started,
+  and a run that died is noticed by its missing sign of life (`ap-run alive` renews the claims, at most
+  once an hour; 12 hours without it, and they count no more). The next `ap-claim prune`, on any
+  computer, removes them and says so.
 - **A claim belongs to one person on one computer.** The same person on their other computer is
   someone else: a run there leaves the issue out too. Sessions without a run claim their issue the
   same way (`ap-claim take <N>`) and keep it until the owner says it is done.
+- **Work that needs one kind of computer never holds up the rest** (`computers`). A Mac that also
+  takes the work any computer can do becomes the place where everything waits. So a run there takes
+  only the issues with its label, and the planner of the other runs moves the part that needs the
+  Mac out of an issue, before anyone builds it. That part needs the rest first, never the other way
+  round: so the rest is merged at once, and the Mac's part follows. For that the Mac's run must
+  outlive an empty list: it waits while another run goes on (`ap-wait-list`, a script, so waiting
+  costs no budget). A run that was cut off leaves its `[autopilot]` issue open, so only one that
+  changed in the last 6 hours counts.
+- **A merged branch keeps no issue out of the list.** Branches are not deleted, and an issue can stay
+  open after its first pull request. So `ap-list` leaves an issue out only for a branch with a
+  commit that is not the head of a merged pull request.
 - **`status:in-progress` marks an issue a helper took**, for the board. The list leaves such
   issues out. An issue stopped by `STOP` or `STOPNOW` (its last comment starts with **Stopped in
   the middle.**) keeps its claim, and goes first in the next run's list on the same computer, by

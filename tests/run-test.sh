@@ -21,6 +21,8 @@
 #   - with no hooks set, every step still works and says there is nothing to do;
 #   - the session that leads a run is written down by start, alive and hold, only inside Claude
 #     Code; end deletes the run's other files, and start all those of a run not seen for a day;
+#   - the queued claims of a run (ap-claim queue): alive renews them, at most once an hour; end gives
+#     back the ones no helper started on, and goes on when it cannot;
 #   - the stop-in commands work through ap-run (tests/run-stop-test.sh tests them), and end
 #     clears the stop-in time.
 set -uo pipefail
@@ -247,6 +249,30 @@ run start && S=$(<"$T/out")
 run stop-in "$S" 08 && run stop-left "$S"; [ "$(<"$T/out")" = "8 of 8" ] || fail "stop-in: '$(<"$T/out")' $(cat "$T/err")"
 run stop-in "$S" x && fail "stop-in took 'x' minutes"
 run end "$S" && run stop-wait "$S"; [ "$(<"$T/out")" = cancelled ] || fail "end left the stop-in time: '$(<"$T/out")'"
+
+# The queued claims of a run (ap-claim queue): alive renews them, at most once an hour; end gives back
+# what never started, and keeps the claim of a helper.
+add_origin "$M"
+seen() { git -C "$M.origin.git" cat-file commit "refs/ap-claims/$1" 2>/dev/null | sed -n 's/^queued: //p'; }
+claims() { git -C "$M.origin.git" for-each-ref --format='%(refname:lstrip=2)' refs/ap-claims/ | sort -n | paste -sd' ' -; }
+run start && Q=$(<"$T/out")
+(cd "$M" && ap-claim queue --run "$Q" 5 6 7 && ap-claim take --run "$Q" 5) >/dev/null 2>&1 || fail "the numbers cannot be queued"
+first=$(seen 6)
+sleep 1.1; run alive "$Q"
+[ "$(seen 6)" = "$first" ] || fail "alive renewed a queued claim that is a second old"
+backdate "$common/ap-autopilot/queued-$Q" 61
+run alive "$Q"
+[[ "$(seen 6)" > "$first" ]] && [[ "$(seen 7)" > "$first" ]] || fail "alive did not renew the queued claims: $(seen 6) $(cat "$T/err")"
+[ -z "$(seen 5)" ] || fail "alive made the claim of a helper a queued one"
+run end "$Q" || fail "end with queued claims: exit $?: $(cat "$T/err")"
+[ "$(claims)" = 5 ] || fail "end left the claims '$(claims)', not only the one that started"
+[ ! -e "$common/ap-autopilot/queued-$Q" ] || fail "end left the mark of the queued claims"
+# The end goes on when the claims cannot be given back, and says so.
+run start && Q=$(<"$T/out")
+(cd "$M" && ap-claim queue --run "$Q" 8) >/dev/null 2>&1 || fail "#8 cannot be queued"
+g -C "$M" remote set-url origin "$T/nowhere.git"
+run end "$Q" || fail "end, with no origin: exit $?"
+grep -q "run out by themselves in 12 hours" "$T/err" || fail "end does not say that the claims stay: $(cat "$T/err")"
 
 [ $FAILED = 0 ] && echo "ap-run: ok"
 exit $FAILED

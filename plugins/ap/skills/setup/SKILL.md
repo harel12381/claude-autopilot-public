@@ -265,7 +265,8 @@ A plugin cannot add permission rules, so print the full list for the owner to ad
   `ap-check-branch` (the manager runs the check too, on every branch before its merge, in a fresh
   folder), `ap-check` (the check, when `check` is `ap-check`), `ap-batch` (merges in batches,
   `merge_batch`) and `ap-deploy` (the deploy: the check, then `deploy`), `ap-status`
-  (`/ap:status`), `ap-list` (the run's list, and `/ap:plan`), `ap-brief` (each agent's brief), `ap-schedule` (`/ap:schedule`: a run
+  (`/ap:status`), `ap-list` (the run's list, and `/ap:plan`), `ap-wait-list` (a run
+  that waits for the other computers' runs, `computers`), `ap-brief` (each agent's brief), `ap-schedule` (`/ap:schedule`: a run
   at a set time), `ap-qa` (`/ap:qa`, and a run after a deploy), `ap-bug-reports`
   (`/ap:bug-reports`, and a run before its planner). Leave out the ones of a part that is off.
 - The project's own commands from `ap.json`, one line each, with the real command filled in:
@@ -338,6 +339,7 @@ Then: "Try it: open an issue, then `/ap:run <number>`."
   "hooks": { "notify": "...", "cleanup": "...", "slot_release": "...", "previews_clear": "...", "check_setup": "npm ci",
              "preflight": "bash scripts/preflight.sh", "reports": "bash scripts/reports.sh" },
   "models": { "default": "opus", "guide": ".claude/ap/models.md" },
+  "computers": { "mac": { "only": ["needs-mac"], "paths": ["apps/ios"] } },
   "briefs": { "helper": ".claude/ap/helper.md", "reviewer": ".claude/ap/reviewer.md", "manager": ".claude/ap/manager.md" }
 }
 ```
@@ -348,7 +350,10 @@ and `/ap:bug-reports` (with `hooks.reports`); `bug_reports.trusted` is `true` wh
 the owner's own. `chat_language` is a
 language code (`en`, `he`). `models` picks the model of each agent of a run: an issue's
 `model:<name>` label, else `models.default`; the planner labels the issues by the file
-`models.guide` (`CONTRACT.md`). Everything else may be missing: that part is off.
+`models.guide` (`CONTRACT.md`). `computers` (`{ "mac": { "only": ["needs-mac"], "paths": ["apps/ios"] } }`)
+is for a project whose runs go on several computers, when only one kind can build a part: the
+issues with that label go to that kind alone (make the label when it is missing); setup writes it
+only when the owner asks for it. Everything else may be missing: that part is off.
 
 `check_parts` (for `check: "ap-check"`): each part has a `name` (letters, digits, `_ . -`),
 `inputs` (the files and folders, from the repository's root, whose change checks the part again;
